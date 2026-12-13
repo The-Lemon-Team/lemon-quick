@@ -1,0 +1,23 @@
+{
+  "/api": {
+    "target": "http://192.168.1.100:3060",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/bus-api": {
+    "target": "http://192.168.1.100:3000",
+    "secure": false,
+    "changeOrigin": true,
+    "pathRewrite": {
+      "^/bus-api": "/api/bus"
+    }
+  },
+  "/heroes-assets": {
+    "target": "http://192.168.1.100:4250",
+    "secure": false,
+    "changeOrigin": true,
+    "pathRewrite": {
+      "^/heroes-assets": ""
+    }
+  }
+}

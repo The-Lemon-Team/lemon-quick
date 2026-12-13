@@ -1,0 +1,18 @@
+{
+  "slug": "timelines-chat",
+  "name": "Lemon Timelines Chat",
+  "shortName": "Chat",
+  "tagline": "Desktop Board Messenger & NATS Cosmic Tube",
+  "icon": "chat",
+  "color": "#7c3aed",
+  "ports": {
+    "web": 4270
+  },
+  "healthPath": {
+    "web": "/"
+  },
+  "start": {
+    "web": "npm start",
+    "tauri": "npm run tauri:dev"
+  }
+}

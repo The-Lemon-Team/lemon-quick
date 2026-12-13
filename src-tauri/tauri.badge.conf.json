@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Lemon Quick Badge",
+  "version": "0.1.0",
+  "identifier": "stack.lemon.quick-badge",
+  "build": {
+    "beforeDevCommand": "npm run badge",
+    "devUrl": "http://127.0.0.1:4271",
+    "frontendDist": "../quick-badge"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Lemon Quick Badge · Баг-чат",
+        "width": 405,
+        "height": 700,
+        "minWidth": 340,
+        "minHeight": 460,
+        "alwaysOnTop": true,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage", "nsis", "msi"],
+    "linux": {
+      "deb": {
+        "depends": ["libwebkit2gtk-4.1-0", "libayatana-appindicator3-1"]
+      }
+    }
+  }
+}
