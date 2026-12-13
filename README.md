@@ -23,13 +23,15 @@ npm start
 ### 2. Сверхбыстрый «Быстрый бейдж» для багов и заметок (Zero-framework, порт `:4271`)
 ```bash
 npm run badge                # только локальный сервер (http://127.0.0.1:4271)
-npm run badge:linux          # запуск отдельного десктопного окна на Ubuntu/Linux (GNOME)
-npm run badge:install-linux  # установка ярлыка Lemon Quick Badge в меню приложений Linux
+npm run badge:linux          # запуск отдельного десктопного окна на Ubuntu/Linux (GTK3+WebKit2)
+npm run badge:install-linux  # установка CLI `lemon-quick-badge`, ярлыка в меню приложений и на Рабочий стол
+npm run badge:deb            # сборка автономного .deb пакета (dist/lemon-quick-badge_0.1.0_all.deb)
 npm run badge:stop           # остановка фонового сервера бейджа
 ```
-На Linux (Wayland/X11) поддерживаются:
-- Отдельное окно Chrome `--app` со своим `WMClass` (`LemonQuickBadge`) и иконкой в Dock.
+На Linux (Ubuntu GNOME Wayland/X11) поддерживаются:
+- Нативная single-instance оболочка **GTK3 + WebKit2** (`linux_window.py`) с рабочим «Поверх всех окон» (`_NET_WM_STATE_ABOVE`) и встроенным автозапуском локального моста.
 - Вставка скриншота из буфера обмена кнопкой `📋` (через `wl-paste` / `xclip`) или `Ctrl+V`.
+- Резолв YouTube-ссылок с компактными превью, ссылки по `Ctrl+K` (как в Telegram), инлайн-редактирование (`✏️`) и встроенный lightbox.
 - Нативные уведомления GNOME (`notify-send`) при отправке заметки.
 - Бесшовная навигация между списком досок и чатом (выезд справа, возврат по `‹ 🍋`, `Alt+←` или `Esc`).
 
