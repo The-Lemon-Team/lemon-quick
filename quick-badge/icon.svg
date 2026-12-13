@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1e1848" />
+      <stop offset="1" stop-color="#4c1d95" />
+    </linearGradient>
+    <linearGradient id="lemon" x1="34" y1="30" x2="96" y2="96" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fef08a" />
+      <stop offset="0.55" stop-color="#facc15" />
+      <stop offset="1" stop-color="#f59e0b" />
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="30" fill="url(#bg)" stroke="#c4b5fd" stroke-width="4" />
+  <ellipse cx="64" cy="68" rx="33" ry="26" transform="rotate(-24 64 68)" fill="url(#lemon)" stroke="#fff" stroke-width="3" />
+  <path d="M68 38 C76 26 91 26 94 35 C86 43 75 43 68 38 Z" fill="#34d399" stroke="#ecfdf5" stroke-width="2.5" />
+  <circle cx="95" cy="92" r="17" fill="#e11d48" stroke="#fff" stroke-width="3" />
+  <path d="M89 92 H101 M95 86 V98" stroke="#fff" stroke-width="3.2" stroke-linecap="round" />
+</svg>

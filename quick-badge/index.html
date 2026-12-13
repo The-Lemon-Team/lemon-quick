@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lemon Quick Badge · Быстрый баг-чат</title>
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <!-- Main Ultra-Fast Floating Badge Panel -->
+    <main id="badgePanel" class="badge-shell" data-view="chat" aria-label="Быстрый чат для замечаний и багов">
+      <!-- Unified Clean Top Bar (No clunky board dropdown!) -->
+      <header class="badge-head">
+        <div class="badge-head__left">
+          <button
+            id="homeBtn"
+            type="button"
+            class="lemon-dot"
+            title="Главная: список досок (Esc)"
+            aria-label="Главная: список досок"
+          >
+            <span class="lemon-dot__back" aria-hidden="true">‹</span>
+            <span class="lemon-dot__icon" aria-hidden="true">🍋</span>
+          </button>
+
+          <!-- Chat Header Title (clicking also glides to Home Boards) -->
+          <button
+            id="chatTitleBtn"
+            type="button"
+            class="head-title-btn"
+            title="Открыть список досок"
+          >
+            <span id="activeBoardTitle" class="head-title__text">Загружаем…</span>
+            <span id="activeBoardCount" class="head-title__count">0</span>
+          </button>
+
+          <!-- Home Header Title -->
+          <div id="homeHeadTitle" class="home-head-title hidden">
+            <span class="head-title__text">Доски</span>
+            <span id="homeTotalCount" class="head-title__count">0</span>
+          </div>
+        </div>
+
+        <div class="badge-head__actions">
+          <button
+            id="backToChatBtn"
+            type="button"
+            class="mini-pill mini-pill--accent hidden"
+            title="Вернуться в открытый чат"
+          >
+            💬 Чат
+          </button>
+          <button id="wsBtn" type="button" class="mini-pill" title="Сменить рабочую станцию (ПК-1/2/3)">
+            ПК-1
+          </button>
+          <button id="themeBtn" type="button" class="mini-icon" title="Светлая / тёмная лента">
+            🌙
+          </button>
+          <button id="pinTopBtn" type="button" class="mini-icon" title="Поверх окон">
+            📍
+          </button>
+          <button id="refreshBtn" type="button" class="mini-icon" title="Обновить">
+            ↻
+          </button>
+        </div>
+      </header>
+
+      <!-- GPU-Composited Slide Stage (Home <-> Chat slides from right) -->
+      <div class="view-stage">
+        <!-- HOME VIEW: Fast Boards Directory with Filters -->
+        <section id="homeView" class="stage-pane home-pane" aria-label="Главная — список досок">
+          <div class="home-toolbar">
+            <div class="home-search-row">
+              <label class="home-search-box">
+                <span class="home-search-icon" aria-hidden="true">🔍</span>
+                <input
+                  id="homeSearchInput"
+                  type="search"
+                  class="home-search-input"
+                  placeholder="Найти доску по названию или описанию…"
+                  autocomplete="off"
+                />
+              </label>
+              <select id="homeEnvSelect" class="popover__env" title="Окружение API">
+                <option value="proxy">Proxy · LAN</option>
+                <option value="lan">Prod LAN</option>
+                <option value="local">Local Dev</option>
+                <option value="tailscale">Tailscale</option>
+              </select>
+            </div>
+
+            <div id="homeFilterPills" class="home-filters" role="group" aria-label="Фильтры досок">
+              <button type="button" class="f-pill is-active" data-board-filter="all">Все</button>
+              <button type="button" class="f-pill" data-board-filter="favorite">★ Избранные</button>
+              <button type="button" class="f-pill" data-board-filter="DIARY">📓 Дневник</button>
+              <button type="button" class="f-pill" data-board-filter="HORIZONTAL_TIMELINE">🌍 Земля</button>
+              <button type="button" class="f-pill" data-board-filter="VERTICAL_TIMELINE">💨 Воздух</button>
+              <button type="button" class="f-pill" data-board-filter="SIMPLE">🧩 Доска</button>
+              <button type="button" class="f-pill" data-board-filter="PRIVATE">🔒 Приватные</button>
+            </div>
+          </div>
+
+          <div id="homeBoardsList" class="home-boards-list scroll-thin" role="listbox" aria-label="Список досок"></div>
+        </section>
+
+        <!-- CHAT VIEW: Slides in smoothly from the right -->
+        <section id="chatView" class="stage-pane chat-pane" aria-label="Чат доски">
+          <div class="filter-strip">
+            <div class="filter-pills" role="group" aria-label="Быстрые фильтры">
+              <button type="button" class="f-pill is-active" data-filter="all">Все</button>
+              <button type="button" class="f-pill" data-filter="bug">🐛 Баги</button>
+              <button type="button" class="f-pill" data-filter="pinned">📌 Закрепл.</button>
+            </div>
+            <button id="activeTagClear" type="button" class="tag-clear hidden"></button>
+            <span id="statusDot" class="status-meta">Live</span>
+          </div>
+
+          <div id="feedContainer" class="feed-scroll scroll-thin" aria-live="polite">
+            <div id="feedList" class="lemon-chat-feed"></div>
+          </div>
+
+          <footer class="composer-wrap">
+            <div id="quickTagsRow" class="quick-tags" role="group" aria-label="Быстрые теги">
+              <button type="button" class="q-tag q-tag--bug" data-tag="bug">🐛 #bug</button>
+              <button type="button" class="q-tag" data-tag="ux">✨ #ux</button>
+              <button type="button" class="q-tag" data-tag="ui">🎨 #ui</button>
+              <button type="button" class="q-tag" data-tag="api">⚡ #api</button>
+              <button type="button" class="q-tag" data-tag="urgent">🔥 #urgent</button>
+              <button type="button" class="q-tag" data-tag="idea">💡 #idea</button>
+            </div>
+
+            <div id="mediaPreviewRow" class="media-preview hidden"></div>
+
+            <div class="lemon-composer">
+              <div class="composer-top">
+                <button id="actorPickerBtn" type="button" class="actor-chip" title="Выбрать персонажа">
+                  <span id="actorAvatarSlot" class="actor-chip__avatar">Д</span>
+                  <span id="actorNameSlot" class="actor-chip__name">Джинни</span>
+                  <span class="actor-chip__caret">▾</span>
+                </button>
+
+                <div class="composer-top__tools">
+                  <button
+                    id="insertLinkBtn"
+                    type="button"
+                    class="tool-btn"
+                    title="Вставить ссылку с текстом (Ctrl+K)"
+                  >
+                    🔗
+                  </button>
+                  <button
+                    id="pasteClipBtn"
+                    type="button"
+                    class="tool-btn"
+                    title="Вставить скриншот из буфера обмена Linux (Wayland/X11)"
+                  >
+                    📋
+                  </button>
+                  <label class="tool-btn" title="Прикрепить файл скриншота (или Ctrl+V)">
+                    📷
+                    <input id="fileInput" type="file" accept="image/*" hidden />
+                  </label>
+                  <button
+                    id="todoModeBtn"
+                    type="button"
+                    class="tool-btn"
+                    title="Создать как чек-лист (TODO)"
+                  >
+                    ☑️
+                  </button>
+                </div>
+              </div>
+
+              <!-- Fast Hero Popover -->
+              <div id="actorPopover" class="popover popover--up hidden" role="dialog" aria-label="Выбор героя">
+                <div class="popover__head">
+                  <input
+                    id="actorSearchInput"
+                    type="search"
+                    class="popover__search"
+                    placeholder="Найти героя…"
+                    autocomplete="off"
+                  />
+                </div>
+                <div id="actorList" class="popover__list scroll-thin"></div>
+              </div>
+
+              <div class="composer-input-row">
+                <textarea
+                  id="messageInput"
+                  class="composer-textarea"
+                  rows="2"
+                  placeholder="Замечание или баг… (Enter — отправить, Ctrl+V — скриншот)"
+                ></textarea>
+                <button id="sendBtn" type="button" class="send-btn" disabled title="Отправить (Enter)">
+                  ➤
+                </button>
+              </div>
+            </div>
+          </footer>
+        </section>
+      </div>
+
+      <!-- Telegram-Style Ctrl+K Link Modal -->
+      <div id="linkModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Добавить ссылку">
+        <div class="modal-card">
+          <div class="modal-head">
+            <span class="modal-title">🔗 Добавить ссылку</span>
+            <span class="modal-kbd">Ctrl+K</span>
+            <button id="linkModalClose" type="button" class="mini-icon" aria-label="Закрыть">✕</button>
+          </div>
+          <label class="modal-field">
+            <span>Текст ссылки</span>
+            <input id="linkTextInput" type="text" class="modal-input" placeholder="Например: Референс киберпанка" autocomplete="off" />
+          </label>
+          <label class="modal-field">
+            <span>URL (YouTube или любая ссылка)</span>
+            <input id="linkUrlInput" type="url" class="modal-input" placeholder="https://youtu.be/..." autocomplete="off" />
+          </label>
+          <div class="modal-actions">
+            <button id="linkCancelBtn" type="button" class="mini-pill">Отмена</button>
+            <button id="linkApplyBtn" type="button" class="mini-pill mini-pill--accent">Вставить</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lightweight Image Lightbox -->
+      <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Просмотр изображения">
+        <div class="lightbox__card">
+          <img id="lightboxImg" class="lightbox__img" alt="Просмотр" />
+          <div class="lightbox__bar">
+            <span id="lightboxCaption" class="lightbox__caption"></span>
+            <a id="lightboxLink" class="mini-pill" target="_blank" rel="noopener noreferrer">Открыть ↗</a>
+            <button id="lightboxClose" type="button" class="mini-icon" aria-label="Закрыть">✕</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lightweight Toast -->
+      <div id="toastBar" class="toast hidden" role="status"></div>
+    </main>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

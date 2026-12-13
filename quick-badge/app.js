@@ -1,0 +1,1558 @@
+const ENV_PRESETS = {
+  proxy: { boards: '/api', media: '', heroesAvatars: '/local/heroes-avatars.json', heroes: '/heroes-assets' },
+  lan: {
+    boards: 'http://192.168.1.100:3060/api',
+    media: 'http://192.168.1.100:3005',
+    heroesAvatars: 'http://192.168.1.100:3050/api/heroes',
+    heroes: 'http://192.168.1.100:4250',
+  },
+  local: {
+    boards: 'http://127.0.0.1:3060/api',
+    media: 'http://127.0.0.1:3005',
+    heroesAvatars: 'http://127.0.0.1:3050/api/heroes',
+    heroes: 'http://127.0.0.1:4250',
+  },
+  tailscale: {
+    boards: 'http://100.72.50.18:3060/api',
+    media: 'http://100.72.50.18:3005',
+    heroesAvatars: 'http://100.72.50.18:3050/api/heroes',
+    heroes: 'http://100.72.50.18:4250',
+  },
+};
+
+const WORKSTATIONS = ['ПК-1', 'ПК-2', 'ПК-3'];
+const NOTES_LIMIT = 80;
+const NOTES_STALE_MS = 8_000;
+const isTauri = Boolean(window.__TAURI__);
+const nativeLinuxShell = window.__LEMON_SHELL__ || null;
+
+const state = {
+  env: loadLS('qb_env', isTauri ? 'lan' : 'proxy'),
+  theme: loadLS('qb_theme', 'light'),
+  workstation: loadLS('qb_ws', 'ПК-1'),
+  view: 'chat',
+  boardFilter: 'all',
+  activeSlug: loadLS('qb_board', ''),
+  selectedActorId: loadLS('qb_actor', 'actor-ginny'),
+  filter: 'all',
+  tagFilter: null,
+  selectedTags: new Set(),
+  todoMode: false,
+  alwaysOnTop: Boolean(nativeLinuxShell?.initialAlwaysOnTop),
+  boards: [],
+  actors: [],
+  notes: [],
+  renderedSig: '',
+  editingNoteId: null,
+  pendingMedia: [],
+  sending: false,
+};
+
+// Stale-while-revalidate per-board notes cache + in-flight deduplication + YouTube oEmbed cache
+const notesCache = new Map();
+const inFlightNotes = new Map();
+const ytMetaCache = new Map();
+const ytInFlight = new Map();
+let linkModalTarget = null;
+
+const $ = (id) => document.getElementById(id);
+const el = {
+  badgePanel: $('badgePanel'),
+  homeView: $('homeView'),
+  chatView: $('chatView'),
+  homeBtn: $('homeBtn'),
+  chatTitleBtn: $('chatTitleBtn'),
+  activeBoardTitle: $('activeBoardTitle'),
+  activeBoardCount: $('activeBoardCount'),
+  homeHeadTitle: $('homeHeadTitle'),
+  homeTotalCount: $('homeTotalCount'),
+  backToChatBtn: $('backToChatBtn'),
+  homeSearchInput: $('homeSearchInput'),
+  homeEnvSelect: $('homeEnvSelect'),
+  homeFilterPills: $('homeFilterPills'),
+  homeBoardsList: $('homeBoardsList'),
+  wsBtn: $('wsBtn'),
+  themeBtn: $('themeBtn'),
+  pinTopBtn: $('pinTopBtn'),
+  refreshBtn: $('refreshBtn'),
+  activeTagClear: $('activeTagClear'),
+  statusDot: $('statusDot'),
+  feedContainer: $('feedContainer'),
+  feedList: $('feedList'),
+  quickTagsRow: $('quickTagsRow'),
+  mediaPreviewRow: $('mediaPreviewRow'),
+  actorPickerBtn: $('actorPickerBtn'),
+  actorAvatarSlot: $('actorAvatarSlot'),
+  actorNameSlot: $('actorNameSlot'),
+  actorPopover: $('actorPopover'),
+  actorSearchInput: $('actorSearchInput'),
+  actorList: $('actorList'),
+  insertLinkBtn: $('insertLinkBtn'),
+  pasteClipBtn: $('pasteClipBtn'),
+  fileInput: $('fileInput'),
+  todoModeBtn: $('todoModeBtn'),
+  messageInput: $('messageInput'),
+  sendBtn: $('sendBtn'),
+  linkModal: $('linkModal'),
+  linkModalClose: $('linkModalClose'),
+  linkTextInput: $('linkTextInput'),
+  linkUrlInput: $('linkUrlInput'),
+  linkCancelBtn: $('linkCancelBtn'),
+  linkApplyBtn: $('linkApplyBtn'),
+  lightbox: $('lightbox'),
+  lightboxImg: $('lightboxImg'),
+  lightboxCaption: $('lightboxCaption'),
+  lightboxLink: $('lightboxLink'),
+  lightboxClose: $('lightboxClose'),
+  toastBar: $('toastBar'),
+};
+
+function loadLS(key, fallback) {
+  try {
+    return localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveLS(key, val) {
+  try {
+    localStorage.setItem(key, val);
+  } catch {
+    // ignore quota/private errors
+  }
+}
+
+function loadJSON(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveJSON(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function envCfg() {
+  return ENV_PRESETS[state.env] || ENV_PRESETS.proxy;
+}
+
+function identityHeaders() {
+  return {
+    'x-profile-id': '1f3e6a64-721c-4d1d-8d52-6c3f4e30d30b',
+    'x-profile-name': encodeURIComponent('Мой Дом (Игрок)'),
+    'x-profile-type': 'HUMAN',
+    'x-workstation-user': state.workstation.replace('ПК-', 'PC-'),
+  };
+}
+
+async function apiFetch(path, opts = {}) {
+  const headers = { ...identityHeaders(), ...(opts.headers || {}) };
+  if (opts.body && !(opts.body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const res = await fetch(`${envCfg().boards}${path}`, { ...opts, headers });
+  if (!res.ok) {
+    let msg = `API ${res.status}`;
+    try {
+      const err = await res.json();
+      msg = err.message || err.error || msg;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+function resolveHeroUrl(rawUrl) {
+  if (!rawUrl) return null;
+  const normalized = rawUrl
+    .trim()
+    .replace(/(\/api\/media\/[^/?#]+\/file\/)(full|original|auto)([?#].*)?$/i, '$1thumb$3');
+  if (/^https?:\/\//i.test(normalized)) return normalized;
+  return `${envCfg().heroes.replace(/\/+$/, '')}${normalized.startsWith('/') ? normalized : `/${normalized}`}`;
+}
+
+function resolveMediaUrl(rawUrl) {
+  if (!rawUrl) return '';
+  const clean = rawUrl.trim();
+  if (/^https?:\/\//i.test(clean) || clean.startsWith('data:') || clean.startsWith('blob:')) {
+    return clean;
+  }
+  const mediaBase = envCfg().media || '';
+  if (!mediaBase) return clean.startsWith('/') ? clean : `/${clean}`;
+  return `${mediaBase.replace(/\/+$/, '')}${clean.startsWith('/') ? clean : `/${clean}`}`;
+}
+
+function openLightbox(fullUrl, caption) {
+  el.lightboxImg.src = fullUrl;
+  el.lightboxCaption.textContent = caption || 'Изображение';
+  el.lightboxLink.href = fullUrl;
+  el.lightbox.classList.remove('hidden');
+}
+
+function closeLightbox() {
+  el.lightbox.classList.add('hidden');
+  el.lightboxImg.src = '';
+}
+
+function extractYoutubeId(rawUrl) {
+  if (!rawUrl) return null;
+  try {
+    const u = new URL(rawUrl.trim());
+    const host = u.hostname.replace(/^www\./i, '').toLowerCase();
+    if (host === 'youtu.be') {
+      const id = u.pathname.split('/').filter(Boolean)[0];
+      return id && /^[a-zA-Z0-9_-]{6,20}$/.test(id) ? { id, isShorts: false, url: u.href } : null;
+    }
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+      const v = u.searchParams.get('v');
+      if (v && /^[a-zA-Z0-9_-]{6,20}$/.test(v)) return { id: v, isShorts: false, url: u.href };
+      const parts = u.pathname.split('/').filter(Boolean);
+      if ((parts[0] === 'shorts' || parts[0] === 'embed' || parts[0] === 'live') && parts[1]) {
+        const id = parts[1];
+        if (/^[a-zA-Z0-9_-]{6,20}$/.test(id)) {
+          return { id, isShorts: parts[0] === 'shorts', url: u.href };
+        }
+      }
+    }
+  } catch {
+    // invalid url
+  }
+  return null;
+}
+
+function isSafeHttpUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/** Parses `[label](url)` markdown links and bare `https://...` URLs safely into DOM nodes & extracts YouTube items. */
+function renderRichTextWithYoutube(container, text, extraLinkUrl, extraLinkTitle) {
+  const ytMap = new Map();
+  const tokenRe = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"')\]]+)/g;
+  let lastIndex = 0;
+  let match;
+
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      container.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+    }
+    const mdLabel = match[1];
+    const mdUrl = match[2];
+    const bareUrl = match[3];
+    const href = mdUrl || bareUrl;
+    const label = mdLabel || (bareUrl.length > 52 ? `${bareUrl.slice(0, 48)}…` : bareUrl);
+
+    if (isSafeHttpUrl(href)) {
+      const a = document.createElement('a');
+      a.className = 'rich-link';
+      a.href = href;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = label;
+      container.appendChild(a);
+
+      const yt = extractYoutubeId(href);
+      if (yt && !ytMap.has(yt.id)) {
+        ytMap.set(yt.id, { ...yt, customTitle: mdLabel || null });
+      }
+    } else {
+      container.appendChild(document.createTextNode(match[0]));
+    }
+    lastIndex = tokenRe.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    container.appendChild(document.createTextNode(text.slice(lastIndex)));
+  }
+
+  if (extraLinkUrl && isSafeHttpUrl(extraLinkUrl)) {
+    const yt = extractYoutubeId(extraLinkUrl);
+    if (yt && !ytMap.has(yt.id)) {
+      ytMap.set(yt.id, { ...yt, customTitle: extraLinkTitle || null });
+    }
+  }
+
+  return Array.from(ytMap.values()).slice(0, 3);
+}
+
+function fetchYoutubeMeta(id, url) {
+  if (ytMetaCache.has(id)) return Promise.resolve(ytMetaCache.get(id));
+  if (ytInFlight.has(id)) return ytInFlight.get(id);
+  const req = fetch(`/local/youtube-oembed?id=${encodeURIComponent(id)}&url=${encodeURIComponent(url)}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (data) ytMetaCache.set(id, data);
+      return data;
+    })
+    .catch(() => null)
+    .finally(() => ytInFlight.delete(id));
+  ytInFlight.set(id, req);
+  return req;
+}
+
+function buildYoutubePreviewCard(yt) {
+  const card = document.createElement('a');
+  card.className = 'yt-card';
+  card.href = yt.url;
+  card.target = '_blank';
+  card.rel = 'noopener noreferrer';
+
+  const thumb = document.createElement('div');
+  thumb.className = 'yt-card__thumb';
+  const img = document.createElement('img');
+  img.src = `https://i.ytimg.com/vi/${yt.id}/mqdefault.jpg`;
+  img.alt = yt.customTitle || 'YouTube превью';
+  img.decoding = 'async';
+  img.loading = 'lazy';
+  img.onerror = () => {
+    if (!img.dataset.fallback) {
+      img.dataset.fallback = '1';
+      img.src = `https://wsrv.nl/?url=i.ytimg.com/vi/${yt.id}/hqdefault.jpg`;
+    } else {
+      img.remove();
+    }
+  };
+  thumb.appendChild(img);
+
+  const play = document.createElement('span');
+  play.className = 'yt-card__play';
+  play.textContent = '▶';
+  thumb.appendChild(play);
+
+  if (yt.isShorts) {
+    const badge = document.createElement('span');
+    badge.className = 'yt-card__shorts';
+    badge.textContent = 'SHORTS';
+    thumb.appendChild(badge);
+  }
+
+  const info = document.createElement('div');
+  info.className = 'yt-card__info';
+  const titleEl = document.createElement('span');
+  titleEl.className = 'yt-card__title';
+  const cached = ytMetaCache.get(yt.id);
+  titleEl.textContent = yt.customTitle || cached?.title || (yt.isShorts ? `YouTube Shorts · ${yt.id}` : `YouTube · ${yt.id}`);
+
+  const metaEl = document.createElement('span');
+  metaEl.className = 'yt-card__meta';
+  const ytBadge = document.createElement('span');
+  ytBadge.className = 'yt-card__badge';
+  ytBadge.textContent = '▶ YouTube';
+  const authorSpan = document.createElement('span');
+  authorSpan.textContent = cached?.author || (yt.isShorts ? 'Shorts' : 'Видео');
+  metaEl.append(ytBadge, document.createTextNode(' · '), authorSpan);
+
+  info.append(titleEl, metaEl);
+  card.append(thumb, info);
+
+  if (!cached) {
+    fetchYoutubeMeta(yt.id, yt.url).then((meta) => {
+      if (!meta) return;
+      if (meta.title && !yt.customTitle) titleEl.textContent = meta.title;
+      if (meta.author) authorSpan.textContent = meta.author;
+    });
+  }
+  return card;
+}
+
+function openLinkModalFor(textarea) {
+  const start = textarea.selectionStart ?? textarea.value.length;
+  const end = textarea.selectionEnd ?? textarea.value.length;
+  const selected = textarea.value.slice(start, end);
+  linkModalTarget = { textarea, start, end };
+
+  const looksLikeUrl = /^https?:\/\//i.test(selected.trim());
+  el.linkTextInput.value = looksLikeUrl ? '' : selected;
+  el.linkUrlInput.value = looksLikeUrl ? selected.trim() : '';
+  el.linkModal.classList.remove('hidden');
+
+  setTimeout(() => {
+    if (el.linkTextInput.value.trim()) {
+      el.linkUrlInput.focus();
+    } else {
+      el.linkTextInput.focus();
+    }
+  }, 20);
+}
+
+function closeLinkModal() {
+  el.linkModal.classList.add('hidden');
+  const target = linkModalTarget?.textarea;
+  linkModalTarget = null;
+  if (target && document.body.contains(target)) target.focus();
+}
+
+function applyLinkModal() {
+  if (!linkModalTarget) return;
+  const rawUrl = el.linkUrlInput.value.trim();
+  const normalizedUrl = rawUrl && !/^https?:\/\//i.test(rawUrl) ? `https://${rawUrl}` : rawUrl;
+  if (!normalizedUrl || !isSafeHttpUrl(normalizedUrl)) {
+    showToast('⚠️ Введите корректный URL (https://...)');
+    el.linkUrlInput.focus();
+    return;
+  }
+  const label = el.linkTextInput.value.trim() || normalizedUrl;
+  const markdown = `[${label}](${normalizedUrl})`;
+  const { textarea, start, end } = linkModalTarget;
+  const before = textarea.value.slice(0, start);
+  const after = textarea.value.slice(end);
+  textarea.value = `${before}${markdown}${after}`;
+  const cursor = before.length + markdown.length;
+  textarea.setSelectionRange(cursor, cursor);
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  closeLinkModal();
+}
+
+function initialsOf(name) {
+  const clean = (name || '?').replace(/\(.*?\)/g, '').trim();
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return clean.slice(0, 2).toUpperCase() || '?';
+}
+
+function renderAvatarInto(container, { imageUrl, avatarIcon, name }) {
+  container.innerHTML = '';
+  const photoUrl = resolveHeroUrl(imageUrl);
+  const svgUrl = avatarIcon ? `/local/avatar/${encodeURIComponent(avatarIcon.trim())}.svg` : null;
+
+  const attachSvgOrInitials = () => {
+    container.innerHTML = '';
+    if (!svgUrl) {
+      container.textContent = initialsOf(name);
+      return;
+    }
+    const svgImg = document.createElement('img');
+    svgImg.src = svgUrl;
+    svgImg.alt = name || 'hero';
+    svgImg.decoding = 'async';
+    svgImg.loading = 'lazy';
+    svgImg.onerror = () => {
+      container.innerHTML = '';
+      container.textContent = initialsOf(name);
+    };
+    container.appendChild(svgImg);
+  };
+
+  if (!photoUrl) {
+    attachSvgOrInitials();
+    return;
+  }
+
+  const img = document.createElement('img');
+  img.src = photoUrl;
+  img.alt = name || 'hero';
+  img.decoding = 'async';
+  img.loading = 'lazy';
+  img.onerror = attachSvgOrInitials;
+  container.appendChild(img);
+}
+
+const timeFmt = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
+const dateFmt = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: 'short' });
+
+function formatTime(iso, todayKey) {
+  try {
+    const d = new Date(iso);
+    return d.toDateString() === todayKey ? timeFmt.format(d) : dateFmt.format(d);
+  } catch {
+    return '';
+  }
+}
+
+function notesSignature(notes) {
+  if (!notes.length) return 'empty';
+  let sig = `${notes.length}`;
+  for (let i = 0; i < Math.min(notes.length, 40); i += 1) {
+    const n = notes[i];
+    sig += `|${n.id}:${n.updatedAt || n.createdAt}:${n.isPinned ? 1 : 0}`;
+  }
+  return sig;
+}
+
+let toastTimer = null;
+function showToast(text) {
+  el.toastBar.textContent = text;
+  el.toastBar.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.toastBar.classList.add('hidden'), 2100);
+}
+
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', state.theme);
+  el.themeBtn.textContent = state.theme === 'light' ? '🌙' : '☀️';
+}
+
+function activeBoard() {
+  return state.boards.find((b) => b.slug === state.activeSlug) || state.boards[0] || null;
+}
+
+function activeActor() {
+  return state.actors.find((a) => a.id === state.selectedActorId) || state.actors[0] || null;
+}
+
+function sortBoards(list) {
+  return [...list].sort((a, b) => {
+    if (Boolean(a.isFavorite) !== Boolean(b.isFavorite)) return a.isFavorite ? -1 : 1;
+    return b.notesCount - a.notesCount;
+  });
+}
+
+function renderHeader() {
+  const board = activeBoard();
+  const title = board ? board.title : 'Нет досок';
+  const count = board ? board.notesCount : 0;
+  const isHome = state.view === 'home';
+
+  el.badgePanel.dataset.view = state.view;
+  el.homeView.inert = !isHome;
+  el.chatView.inert = isHome;
+  el.activeBoardTitle.textContent = title;
+  el.activeBoardCount.textContent = String(count);
+  el.homeTotalCount.textContent = String(state.boards.length);
+  el.wsBtn.textContent = state.workstation;
+
+  el.homeBtn.title = isHome ? 'Вернуться в чат' : 'Главная: список досок (Esc)';
+  el.chatTitleBtn.classList.toggle('hidden', isHome);
+  el.homeHeadTitle.classList.toggle('hidden', !isHome);
+  el.backToChatBtn.classList.toggle('hidden', !isHome || !board);
+
+  document.title = isHome
+    ? `🍋 Доски (${state.boards.length}) · Lemon Quick Badge`
+    : `🍋 ${title} (${count}) · Lemon Quick Badge`;
+}
+
+function setView(nextView) {
+  if (state.view === nextView) return;
+  state.view = nextView;
+  el.actorPopover.classList.add('hidden');
+  renderHeader();
+  if (nextView === 'home') {
+    renderHomeBoards();
+    setTimeout(() => el.homeSearchInput.focus(), 60);
+  } else {
+    setTimeout(() => el.messageInput.focus(), 60);
+  }
+}
+
+function boardEmoji(board) {
+  const first = Array.from((board.title || '').trim())[0] || '';
+  if (first && /\p{Extended_Pictographic}/u.test(first)) return first;
+  switch (board.boardMode) {
+    case 'HORIZONTAL_TIMELINE':
+      return '🌍';
+    case 'VERTICAL_TIMELINE':
+      return '💨';
+    case 'DIARY':
+      return '📓';
+    case 'DESKTOP':
+      return '🖥️';
+    default:
+      return '🧩';
+  }
+}
+
+function boardModeLabel(board) {
+  switch (board.boardMode) {
+    case 'HORIZONTAL_TIMELINE':
+      return 'Земля';
+    case 'VERTICAL_TIMELINE':
+      return 'Воздух';
+    case 'DIARY':
+      return 'Дневник';
+    case 'DESKTOP':
+      return 'Стол';
+    default:
+      return 'Доска';
+  }
+}
+
+function boardAccentHex(board) {
+  const accent = board.style?.accent;
+  if (accent && accent.startsWith('#')) return accent;
+  switch (board.boardMode) {
+    case 'HORIZONTAL_TIMELINE':
+      return '#38bdf8';
+    case 'VERTICAL_TIMELINE':
+      return '#a78bfa';
+    case 'DIARY':
+      return '#fb923c';
+    default:
+      return '#7c3aed';
+  }
+}
+
+function renderHomeBoards() {
+  const q = el.homeSearchInput.value.trim().toLowerCase();
+  const modeFilter = state.boardFilter;
+
+  const filtered = state.boards.filter((b) => {
+    if (modeFilter === 'favorite' && !b.isFavorite) return false;
+    if (modeFilter === 'PRIVATE' && b.privacy !== 'PRIVATE') return false;
+    if (
+      ['DIARY', 'HORIZONTAL_TIMELINE', 'VERTICAL_TIMELINE', 'SIMPLE'].includes(modeFilter) &&
+      b.boardMode !== modeFilter
+    ) {
+      return false;
+    }
+    if (!q) return true;
+    return (
+      (b.title || '').toLowerCase().includes(q) ||
+      (b.slug || '').toLowerCase().includes(q) ||
+      (b.description || '').toLowerCase().includes(q)
+    );
+  });
+
+  el.homeBoardsList.innerHTML = '';
+  if (!filtered.length) {
+    const empty = document.createElement('div');
+    empty.className = 'lemon-chat-state';
+    empty.textContent = '🫧 По этому фильтру досок нет';
+    el.homeBoardsList.appendChild(empty);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const b of filtered) {
+    const card = document.createElement('div');
+    card.setAttribute('role', 'option');
+    card.tabIndex = 0;
+    card.className = `home-board-card${b.slug === state.activeSlug ? ' is-active' : ''}`;
+
+    const accent = boardAccentHex(b);
+    const icon = document.createElement('div');
+    icon.className = 'home-board-icon';
+    icon.style.background = `${accent}24`;
+    icon.style.border = `1.5px solid ${accent}66`;
+    icon.textContent = boardEmoji(b);
+
+    const main = document.createElement('div');
+    main.className = 'home-board-main';
+
+    const titleRow = document.createElement('div');
+    titleRow.className = 'home-board-title-row';
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'home-board-title';
+    titleSpan.textContent = b.title;
+    titleRow.appendChild(titleSpan);
+    if (b.privacy === 'PRIVATE') {
+      const lock = document.createElement('span');
+      lock.textContent = '🔒';
+      lock.title = 'Приватная доска';
+      titleRow.appendChild(lock);
+    }
+    main.appendChild(titleRow);
+
+    if (b.description) {
+      const desc = document.createElement('p');
+      desc.className = 'home-board-desc';
+      desc.textContent = b.description;
+      main.appendChild(desc);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'home-board-meta';
+    const mode = document.createElement('span');
+    mode.className = 'home-board-mode';
+    mode.textContent = boardModeLabel(b);
+    meta.appendChild(mode);
+    if (b.seasonsEnabled) {
+      const seasons = document.createElement('span');
+      seasons.className = 'home-board-seasons';
+      seasons.textContent = 'Seasons';
+      meta.appendChild(seasons);
+    }
+    main.appendChild(meta);
+
+    const right = document.createElement('div');
+    right.className = 'home-board-right';
+    const countBadge = document.createElement('span');
+    countBadge.className = 'home-board-count';
+    countBadge.textContent = String(b.notesCount);
+
+    const starBtn = document.createElement('button');
+    starBtn.type = 'button';
+    starBtn.className = `home-board-star${b.isFavorite ? ' is-fav' : ''}`;
+    starBtn.title = b.isFavorite ? 'Убрать из избранного' : 'В избранное';
+    starBtn.textContent = '★';
+    starBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleFavoriteBoard(b);
+    });
+    right.append(countBadge, starBtn);
+
+    card.append(icon, main, right);
+
+    // Prefetch notes on pointer hover so opening slides in with 0ms wait
+    card.addEventListener('pointerenter', () => prefetchBoardNotes(b.slug), { passive: true });
+    const openBoard = () => openBoardFromHome(b.slug);
+    card.addEventListener('click', openBoard);
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openBoard();
+      }
+    });
+    frag.appendChild(card);
+  }
+  el.homeBoardsList.appendChild(frag);
+}
+
+function renderActorButton() {
+  const actor = activeActor();
+  if (!actor) return;
+  el.actorNameSlot.textContent = actor.name.replace(/\s*\(.*?\)\s*/g, '').trim() || actor.name;
+  renderAvatarInto(el.actorAvatarSlot, {
+    imageUrl: actor.avatarImageUrl,
+    avatarIcon: actor.avatarIcon,
+    name: actor.name,
+  });
+}
+
+function renderActorList() {
+  const q = el.actorSearchInput.value.trim().toLowerCase();
+  const list = state.actors.filter((a) => !q || a.name.toLowerCase().includes(q));
+  el.actorList.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  for (const a of list) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `pop-row${a.id === state.selectedActorId ? ' is-active' : ''}`;
+    const avatar = document.createElement('span');
+    avatar.className = 'actor-chip__avatar actor-chip__avatar--list';
+    renderAvatarInto(avatar, {
+      imageUrl: a.avatarImageUrl,
+      avatarIcon: a.avatarIcon,
+      name: a.name,
+    });
+    const title = document.createElement('span');
+    title.className = 'pop-row__title';
+    title.textContent = a.name;
+    btn.append(avatar, title);
+    btn.addEventListener('click', () => {
+      state.selectedActorId = a.id;
+      saveLS('qb_actor', a.id);
+      el.actorPopover.classList.add('hidden');
+      renderActorButton();
+      el.messageInput.focus();
+    });
+    frag.appendChild(btn);
+  }
+  el.actorList.appendChild(frag);
+}
+
+function renderFeed(scrollBottom = false, force = false) {
+  const renderKey = `${state.activeSlug}|${state.filter}|${state.tagFilter || ''}|${state.editingNoteId || ''}|${notesSignature(state.notes)}`;
+  if (!force && renderKey === state.renderedSig) {
+    if (scrollBottom) {
+      requestAnimationFrame(() => {
+        el.feedContainer.scrollTop = el.feedContainer.scrollHeight;
+      });
+    }
+    return;
+  }
+  state.renderedSig = renderKey;
+
+  const actorMap = new Map(state.actors.map((a) => [a.id, a]));
+  const todayKey = new Date().toDateString();
+  const filtered = state.notes
+    .filter((n) => {
+      if (state.filter === 'pinned' && !n.isPinned) return false;
+      if (state.filter === 'bug') {
+        const hasBugTag = (n.tags || []).some((t) => ['bug', 'баг', 'fix', 'urgent'].includes(t.toLowerCase()));
+        if (!hasBugTag) return false;
+      }
+      if (state.tagFilter && !(n.tags || []).includes(state.tagFilter)) return false;
+      return true;
+    })
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+
+  el.activeTagClear.classList.toggle('hidden', !state.tagFilter);
+  if (state.tagFilter) el.activeTagClear.textContent = `#${state.tagFilter} ×`;
+
+  el.feedList.innerHTML = '';
+  if (!filtered.length) {
+    const empty = document.createElement('div');
+    empty.className = 'lemon-chat-state';
+    empty.textContent =
+      state.filter === 'bug'
+        ? '🐛 На этой доске пока нет заметок с #bug'
+        : 'Пока тихо — напишите замечание внизу и нажмите Enter';
+    el.feedList.appendChild(empty);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const note of filtered) {
+    const isBug = (note.tags || []).some((t) => ['bug', 'баг'].includes(t.toLowerCase()));
+    const article = document.createElement('article');
+    article.className = `lemon-chat-message${isBug ? ' is-bug' : ''}`;
+
+    const av = document.createElement('div');
+    av.className = 'lemon-chat-avatar';
+    const matched = note.actorId ? actorMap.get(note.actorId) : null;
+    renderAvatarInto(av, {
+      imageUrl: matched?.avatarImageUrl,
+      avatarIcon: note.actorAvatar || matched?.avatarIcon,
+      name: note.actorName,
+    });
+
+    const body = document.createElement('div');
+    body.className = 'lemon-chat-body';
+
+    const head = document.createElement('div');
+    head.className = 'lemon-chat-head';
+    const author = document.createElement('span');
+    author.className = 'lemon-chat-author';
+    author.textContent = note.actorName;
+    head.appendChild(author);
+
+    if (note.workstationUser) {
+      const meta = document.createElement('span');
+      meta.className = 'lemon-chat-meta';
+      meta.textContent = note.workstationUser;
+      head.appendChild(meta);
+    }
+
+    const time = document.createElement('span');
+    time.className = 'lemon-chat-time';
+    time.textContent = formatTime(note.createdAt, todayKey);
+    head.appendChild(time);
+    body.appendChild(head);
+
+    if (state.editingNoteId === note.id) {
+      const editBox = document.createElement('div');
+      editBox.className = 'inline-edit-box';
+      const editInput = document.createElement('textarea');
+      editInput.className = 'inline-edit-input';
+      editInput.value = note.content || '';
+      editInput.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          openLinkModalFor(editInput);
+        } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          saveNoteEdit(note, editInput.value);
+        } else if (e.key === 'Escape') {
+          e.stopPropagation();
+          state.editingNoteId = null;
+          renderFeed(false, true);
+        }
+      });
+
+      const bar = document.createElement('div');
+      bar.className = 'inline-edit-bar';
+      const hint = document.createElement('span');
+      hint.className = 'inline-edit-hint';
+      hint.textContent = 'Ctrl+K — ссылка · Ctrl+Enter — сохранить';
+
+      const linkBtn = document.createElement('button');
+      linkBtn.type = 'button';
+      linkBtn.className = 'tool-btn';
+      linkBtn.title = 'Вставить ссылку (Ctrl+K)';
+      linkBtn.textContent = '🔗';
+      linkBtn.addEventListener('click', () => openLinkModalFor(editInput));
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'mini-pill';
+      cancelBtn.textContent = 'Отмена';
+      cancelBtn.addEventListener('click', () => {
+        state.editingNoteId = null;
+        renderFeed(false, true);
+      });
+
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'mini-pill mini-pill--accent';
+      saveBtn.textContent = 'Сохранить';
+      saveBtn.addEventListener('click', () => saveNoteEdit(note, editInput.value));
+
+      bar.append(hint, linkBtn, cancelBtn, saveBtn);
+      editBox.append(editInput, bar);
+      body.appendChild(editBox);
+      setTimeout(() => editInput.focus(), 20);
+    } else {
+      const text = document.createElement('p');
+      text.className = 'lemon-chat-text';
+      const ytItems = renderRichTextWithYoutube(text, note.content || '', note.linkUrl, note.linkTitle);
+      body.appendChild(text);
+
+      if (ytItems.length) {
+        const ytWrap = document.createElement('div');
+        ytWrap.className = 'yt-previews';
+        for (const yt of ytItems) {
+          ytWrap.appendChild(buildYoutubePreviewCard(yt));
+        }
+        body.appendChild(ytWrap);
+      }
+    }
+
+    if (note.media?.length) {
+      const thumbs = document.createElement('div');
+      thumbs.className = 'lemon-chat-thumbs';
+      for (const m of note.media) {
+        if (m.kind === 'IMAGE' || /\.(png|jpe?g|webp|gif)$/i.test(m.url || '')) {
+          const fullUrl = resolveMediaUrl(m.url);
+          const thumbUrl = resolveMediaUrl(m.thumbnailUrl || m.url);
+          const link = document.createElement('a');
+          link.className = 'lemon-chat-thumb';
+          link.href = fullUrl;
+          link.title = m.caption || m.filename || 'Открыть изображение';
+          link.addEventListener('click', (e) => {
+            e.preventDefault();
+            openLightbox(fullUrl, m.caption || m.filename || '');
+          });
+          const img = document.createElement('img');
+          img.src = thumbUrl;
+          img.alt = m.caption || 'скриншот';
+          img.decoding = 'async';
+          img.loading = 'lazy';
+          img.onerror = () => {
+            if (img.src !== fullUrl && fullUrl) {
+              img.onerror = null;
+              img.src = fullUrl;
+            }
+          };
+          link.appendChild(img);
+          thumbs.appendChild(link);
+        }
+      }
+      if (thumbs.childNodes.length) body.appendChild(thumbs);
+    }
+
+    if (note.tags?.length) {
+      const tagsRow = document.createElement('div');
+      tagsRow.className = 'lemon-chat-tags';
+      for (const tag of note.tags) {
+        const tBtn = document.createElement('button');
+        tBtn.type = 'button';
+        tBtn.className = `lemon-chat-tag${['bug', 'баг', 'urgent'].includes(tag.toLowerCase()) ? ' is-bug-tag' : ''}`;
+        tBtn.textContent = `#${tag}`;
+        tBtn.addEventListener('click', () => {
+          state.tagFilter = state.tagFilter === tag ? null : tag;
+          renderFeed(false);
+        });
+        tagsRow.appendChild(tBtn);
+      }
+      body.appendChild(tagsRow);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'lemon-chat-actions';
+
+    const pinBtn = document.createElement('button');
+    pinBtn.type = 'button';
+    pinBtn.className = `lemon-chat-pin-btn${note.isPinned ? ' is-pinned' : ''}`;
+    pinBtn.title = note.isPinned ? 'Открепить' : 'Закрепить';
+    pinBtn.textContent = note.isPinned ? '📌' : '📍';
+    pinBtn.addEventListener('click', () => togglePin(note));
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'lemon-chat-edit-btn';
+    editBtn.title = 'Редактировать текст / добавить ссылку (Ctrl+K)';
+    editBtn.textContent = '✏️';
+    editBtn.addEventListener('click', () => {
+      state.editingNoteId = state.editingNoteId === note.id ? null : note.id;
+      renderFeed(false, true);
+    });
+
+    actions.append(pinBtn, editBtn);
+    article.append(av, body, actions);
+    frag.appendChild(article);
+  }
+  el.feedList.appendChild(frag);
+
+  if (scrollBottom) {
+    requestAnimationFrame(() => {
+      el.feedContainer.scrollTop = el.feedContainer.scrollHeight;
+    });
+  }
+}
+
+function renderMediaPreviews() {
+  el.mediaPreviewRow.classList.toggle('hidden', !state.pendingMedia.length);
+  el.mediaPreviewRow.innerHTML = '';
+  state.pendingMedia.forEach((item, idx) => {
+    const chip = document.createElement('div');
+    chip.className = 'media-chip';
+    const img = document.createElement('img');
+    img.src = resolveMediaUrl(item.thumbnailUrl || item.url);
+    img.alt = item.filename || 'скриншот';
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'media-chip__rm';
+    rm.textContent = '×';
+    rm.addEventListener('click', () => {
+      state.pendingMedia.splice(idx, 1);
+      renderMediaPreviews();
+      updateSendState();
+    });
+    chip.append(img, rm);
+    el.mediaPreviewRow.appendChild(chip);
+  });
+}
+
+function updateSendState() {
+  const hasContent = Boolean(el.messageInput.value.trim()) || state.pendingMedia.length > 0;
+  el.sendBtn.disabled = state.sending || !activeBoard() || !hasContent;
+}
+
+function fetchNotesDedup(slug) {
+  if (inFlightNotes.has(slug)) return inFlightNotes.get(slug);
+  const req = apiFetch(`/boards/${encodeURIComponent(slug)}/notes?limit=${NOTES_LIMIT}&sort=desc`)
+    .then((notes) => {
+      notesCache.set(slug, { notes, fetchedAt: Date.now() });
+      return notes;
+    })
+    .finally(() => {
+      inFlightNotes.delete(slug);
+    });
+  inFlightNotes.set(slug, req);
+  return req;
+}
+
+function prefetchBoardNotes(slug) {
+  const cached = notesCache.get(slug);
+  if (cached && Date.now() - cached.fetchedAt < NOTES_STALE_MS) return;
+  fetchNotesDedup(slug).catch(() => {
+    // silent prefetch
+  });
+}
+
+function openBoardFromHome(slug) {
+  selectBoard(slug);
+  setView('chat');
+}
+
+async function selectBoard(slug) {
+  state.activeSlug = slug;
+  state.tagFilter = null;
+  saveLS('qb_board', slug);
+  renderHeader();
+
+  // Stale-while-revalidate: render cached notes in <1ms before any network call
+  const cached = notesCache.get(slug);
+  if (cached) {
+    state.notes = cached.notes;
+    renderFeed(true);
+    if (Date.now() - cached.fetchedAt < NOTES_STALE_MS) {
+      el.statusDot.textContent = '● Live';
+      return;
+    }
+  }
+  await loadNotes(slug, !cached);
+}
+
+async function loadNotes(slug, scrollBottom = false) {
+  if (!notesCache.has(slug)) el.statusDot.textContent = '…';
+  try {
+    const notes = await fetchNotesDedup(slug);
+    if (state.activeSlug === slug) {
+      state.notes = notes;
+      saveJSON(`qb_last_notes_${state.env}`, { slug, notes: notes.slice(0, 30) });
+      renderFeed(scrollBottom);
+    }
+    el.statusDot.textContent = '● Live';
+  } catch (err) {
+    el.statusDot.textContent = 'Offline';
+    showToast(`⚠️ ${err.message}`);
+  }
+}
+
+async function loadHeroAvatarMap() {
+  try {
+    const res = await fetch(envCfg().heroesAvatars);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data) ? data : data.heroes || data.items || [];
+  } catch {
+    return [];
+  }
+}
+
+function hydrateFromLocalSnapshot() {
+  const snapBoards = loadJSON(`qb_cache_boards_${state.env}`);
+  const snapActors = loadJSON(`qb_cache_actors_${state.env}`);
+  const snapNotes = loadJSON(`qb_last_notes_${state.env}`);
+
+  if (Array.isArray(snapBoards) && snapBoards.length) {
+    state.boards = sortBoards(snapBoards);
+  }
+  if (Array.isArray(snapActors) && snapActors.length) {
+    state.actors = snapActors;
+    renderActorButton();
+  }
+  if (snapNotes?.slug && Array.isArray(snapNotes.notes)) {
+    notesCache.set(snapNotes.slug, { notes: snapNotes.notes, fetchedAt: 0 });
+    if (!state.activeSlug || state.activeSlug === snapNotes.slug) {
+      state.activeSlug = snapNotes.slug;
+      state.notes = snapNotes.notes;
+    }
+  }
+  if (state.boards.length) {
+    renderHeader();
+    if (state.notes.length) renderFeed(true);
+  }
+}
+
+async function loadAll() {
+  if (!state.boards.length) el.statusDot.textContent = '…';
+  try {
+    const [boards, actors, heroAvatars] = await Promise.all([
+      apiFetch('/boards?includeArchived=false'),
+      apiFetch('/actors').catch(() => []),
+      loadHeroAvatarMap(),
+    ]);
+    const heroById = new Map(heroAvatars.map((h) => [h.id, h]));
+    const heroByIcon = new Map(
+      heroAvatars.filter((h) => h.avatarIcon).map((h) => [String(h.avatarIcon).toLowerCase(), h]),
+    );
+
+    state.boards = sortBoards(boards);
+    state.actors = actors.map((actor) => {
+      const enriched =
+        heroById.get(actor.id) ||
+        (actor.avatarIcon ? heroByIcon.get(String(actor.avatarIcon).toLowerCase()) : null);
+      return {
+        ...actor,
+        avatarImageUrl: enriched?.avatarImageUrl || actor.avatarImageUrl || null,
+        avatarIcon: actor.avatarIcon || enriched?.avatarIcon || null,
+      };
+    });
+
+    saveJSON(`qb_cache_boards_${state.env}`, state.boards);
+    saveJSON(`qb_cache_actors_${state.env}`, state.actors);
+
+    if (!state.actors.some((a) => a.id === state.selectedActorId) && state.actors.length) {
+      const def =
+        state.actors.find((a) => a.id === 'actor-ginny') ||
+        state.actors.find((a) => a.id === 'actor-alisa') ||
+        state.actors[0];
+      state.selectedActorId = def.id;
+    }
+    renderActorButton();
+
+    const target = state.boards.find((b) => b.slug === state.activeSlug) || state.boards[0];
+    if (target) {
+      await selectBoard(target.slug);
+    } else {
+      renderHeader();
+    }
+    if (state.view === 'home') renderHomeBoards();
+  } catch (err) {
+    el.statusDot.textContent = 'Offline';
+    showToast(`⚠️ ${err.message}`);
+  }
+}
+
+async function toggleFavoriteBoard(board) {
+  try {
+    const updated = await apiFetch(`/boards/${encodeURIComponent(board.slug)}/favorite`, {
+      method: 'PATCH',
+      body: JSON.stringify({ favorite: !board.isFavorite }),
+    });
+    state.boards = sortBoards(state.boards.map((b) => (b.slug === updated.slug ? updated : b)));
+    saveJSON(`qb_cache_boards_${state.env}`, state.boards);
+    renderHomeBoards();
+    showToast(updated.isFavorite ? `★ «${updated.title}» в избранном` : 'Убрано из избранного');
+  } catch (err) {
+    showToast(`⚠️ ${err.message}`);
+  }
+}
+
+async function uploadImageFile(file) {
+  showToast('📷 Загружаем скриншот…');
+  try {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('folderPath', 'boards');
+    const uploaded = await apiFetch('/media/upload', { method: 'POST', body: form });
+    state.pendingMedia.push(uploaded);
+    renderMediaPreviews();
+    updateSendState();
+    showToast('📷 Скриншот прикреплён');
+  } catch (err) {
+    showToast(`⚠️ Ошибка загрузки: ${err.message}`);
+  }
+}
+
+async function sendMessage() {
+  const board = activeBoard();
+  const text = el.messageInput.value.trim();
+  if (!board || state.sending || (!text && !state.pendingMedia.length)) return;
+
+  const actor = activeActor();
+  const tags = Array.from(state.selectedTags);
+  const inlineMatches = text.match(/#([a-zA-Zа-яА-ЯёЁ0-9_-]+)/g) || [];
+  for (const m of inlineMatches) {
+    const clean = m.slice(1).toLowerCase();
+    if (clean && !tags.includes(clean)) tags.push(clean);
+  }
+
+  state.sending = true;
+  updateSendState();
+  try {
+    const payload = {
+      content: text || '📷 Скриншот',
+      style: state.todoMode ? 'TODO' : state.pendingMedia.length ? 'PHOTO' : 'MESSAGE',
+      tags,
+      actorId: actor?.id || 'actor-ginny',
+      actorName: actor?.name || 'Джинни',
+      actorAvatar: actor?.avatarIcon || 'ginny',
+      actorAccent: actor?.accentColor || '#7c3aed',
+      actorTitle: actor?.title || undefined,
+      workstationUser: state.workstation,
+      media: state.pendingMedia.length ? state.pendingMedia : undefined,
+      todoItems: state.todoMode && text ? [{ title: text, priority: 'MEDIUM', completed: false }] : undefined,
+      x: Math.round(220 + Math.random() * 640),
+      y: Math.round(200 + Math.random() * 420),
+    };
+    const created = await apiFetch(`/boards/${encodeURIComponent(board.slug)}/notes`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    state.notes.unshift(created);
+    notesCache.set(board.slug, { notes: state.notes, fetchedAt: Date.now() });
+    board.notesCount += 1;
+    el.messageInput.value = '';
+    state.pendingMedia = [];
+    renderMediaPreviews();
+    renderHeader();
+    renderFeed(true, true);
+    showToast(`✨ Отправлено в «${board.title}»`);
+    notifyDesktop(`Lemon Quick Badge · ${board.title}`, `${created.actorName}: ${created.content}`);
+  } catch (err) {
+    showToast(`⚠️ ${err.message}`);
+  } finally {
+    state.sending = false;
+    updateSendState();
+    el.messageInput.focus();
+  }
+}
+
+async function saveNoteEdit(note, nextContent) {
+  const clean = nextContent.trim();
+  if (!clean) {
+    showToast('⚠️ Текст не может быть пустым');
+    return;
+  }
+  try {
+    const updated = await apiFetch(`/notes/${encodeURIComponent(note.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ content: clean }),
+    });
+    state.notes = state.notes.map((n) => (n.id === updated.id ? updated : n));
+    if (state.activeSlug) {
+      notesCache.set(state.activeSlug, { notes: state.notes, fetchedAt: Date.now() });
+    }
+    state.editingNoteId = null;
+    renderFeed(false, true);
+    showToast('✏️ Сообщение обновлено');
+  } catch (err) {
+    showToast(`⚠️ ${err.message}`);
+  }
+}
+
+async function togglePin(note) {
+  try {
+    const updated = await apiFetch(`/notes/${encodeURIComponent(note.id)}/pin`, {
+      method: 'PATCH',
+      body: JSON.stringify({ pinned: !note.isPinned }),
+    });
+    state.notes = state.notes.map((n) => (n.id === updated.id ? updated : n));
+    if (state.activeSlug) {
+      notesCache.set(state.activeSlug, { notes: state.notes, fetchedAt: Date.now() });
+    }
+    renderFeed(false, true);
+    showToast(updated.isPinned ? '📌 Закреплено' : 'Откреплено');
+  } catch (err) {
+    showToast(`⚠️ ${err.message}`);
+  }
+}
+
+async function invokeTauri(cmd, args) {
+  if (!window.__TAURI__?.core?.invoke) return false;
+  try {
+    await window.__TAURI__.core.invoke(cmd, args);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function notifyDesktop(title, body) {
+  try {
+    await fetch('/local/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, body }),
+    });
+  } catch {
+    // ignore outside local Linux bridge
+  }
+}
+
+async function pasteFromLinuxClipboard() {
+  try {
+    if (navigator.clipboard?.read) {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imgType = item.types.find((t) => t.startsWith('image/'));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          await uploadImageFile(new File([blob], `clipboard-${Date.now()}.png`, { type: imgType }));
+          return;
+        }
+      }
+    }
+  } catch {
+    // fall through to native wl-paste / xclip
+  }
+
+  try {
+    const res = await fetch('/local/clipboard-image', { method: 'POST' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'В буфере нет изображения');
+    }
+    const blob = await res.blob();
+    await uploadImageFile(new File([blob], `screenshot-${Date.now()}.png`, { type: 'image/png' }));
+  } catch (err) {
+    showToast(`📋 ${err.message}`);
+  }
+}
+
+// ───────── Wire Events ─────────
+el.homeEnvSelect.value = state.env;
+el.homeEnvSelect.addEventListener('change', () => {
+  state.env = el.homeEnvSelect.value;
+  saveLS('qb_env', state.env);
+  notesCache.clear();
+  loadAll();
+});
+
+el.homeBtn.addEventListener('click', () => setView(state.view === 'home' ? 'chat' : 'home'));
+el.chatTitleBtn.addEventListener('click', () => setView('home'));
+el.backToChatBtn.addEventListener('click', () => setView('chat'));
+el.homeSearchInput.addEventListener('input', renderHomeBoards);
+
+el.homeFilterPills.querySelectorAll('[data-board-filter]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.boardFilter = btn.dataset.boardFilter;
+    el.homeFilterPills.querySelectorAll('[data-board-filter]').forEach((b) => {
+      b.classList.toggle('is-active', b === btn);
+    });
+    renderHomeBoards();
+  });
+});
+
+el.actorPickerBtn.addEventListener('click', () => {
+  const closed = el.actorPopover.classList.toggle('hidden');
+  if (!closed) {
+    renderActorList();
+    el.actorSearchInput.focus();
+  }
+});
+el.actorSearchInput.addEventListener('input', renderActorList);
+
+document.addEventListener('click', (e) => {
+  if (!el.actorPopover.contains(e.target) && !el.actorPickerBtn.contains(e.target)) {
+    el.actorPopover.classList.add('hidden');
+  }
+});
+
+el.wsBtn.addEventListener('click', () => {
+  const idx = WORKSTATIONS.indexOf(state.workstation);
+  state.workstation = WORKSTATIONS[(idx + 1) % WORKSTATIONS.length];
+  saveLS('qb_ws', state.workstation);
+  renderHeader();
+});
+
+el.themeBtn.addEventListener('click', () => {
+  state.theme = state.theme === 'light' ? 'dark' : 'light';
+  saveLS('qb_theme', state.theme);
+  applyTheme();
+});
+
+async function setWindowAlwaysOnTop(enabled) {
+  if (nativeLinuxShell?.setAlwaysOnTop) {
+    nativeLinuxShell.setAlwaysOnTop(enabled);
+    return true;
+  }
+  return invokeTauri('set_always_on_top', { enabled });
+}
+
+el.pinTopBtn.classList.toggle('is-active', state.alwaysOnTop);
+el.pinTopBtn.addEventListener('click', async () => {
+  const next = !state.alwaysOnTop;
+  const ok = await setWindowAlwaysOnTop(next);
+  if (ok) {
+    state.alwaysOnTop = next;
+    el.pinTopBtn.classList.toggle('is-active', next);
+    showToast(next ? '📍 Закреплено поверх всех окон' : 'Обычный режим окна');
+  } else {
+    showToast('💡 Запустите через Lemon Quick Badge (GTK) или ПКМ по заголовку → «Всегда сверху»');
+  }
+});
+
+el.refreshBtn.addEventListener('click', () => {
+  if (state.view === 'home') {
+    loadAll();
+    return;
+  }
+  const b = activeBoard();
+  if (b) {
+    notesCache.delete(b.slug);
+    loadNotes(b.slug, false);
+  }
+});
+
+document.querySelectorAll('.f-pill[data-filter]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.filter = btn.dataset.filter;
+    document.querySelectorAll('.f-pill[data-filter]').forEach((b) => b.classList.toggle('is-active', b === btn));
+    renderFeed(true);
+  });
+});
+
+el.activeTagClear.addEventListener('click', () => {
+  state.tagFilter = null;
+  renderFeed(false);
+});
+
+el.quickTagsRow.querySelectorAll('.q-tag').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const tag = btn.dataset.tag;
+    if (state.selectedTags.has(tag)) {
+      state.selectedTags.delete(tag);
+      btn.classList.remove('is-selected');
+    } else {
+      state.selectedTags.add(tag);
+      btn.classList.add('is-selected');
+    }
+    el.messageInput.focus();
+  });
+});
+
+el.todoModeBtn.addEventListener('click', () => {
+  state.todoMode = !state.todoMode;
+  el.todoModeBtn.classList.toggle('is-active', state.todoMode);
+  showToast(state.todoMode ? '☑️ Режим Todo-задачи' : '💬 Обычное сообщение');
+});
+
+el.insertLinkBtn.addEventListener('click', () => openLinkModalFor(el.messageInput));
+el.pasteClipBtn.addEventListener('click', () => pasteFromLinuxClipboard());
+el.fileInput.addEventListener('change', () => {
+  const file = el.fileInput.files?.[0];
+  if (file) uploadImageFile(file);
+  el.fileInput.value = '';
+});
+
+el.messageInput.addEventListener('paste', (e) => {
+  const items = e.clipboardData?.items || [];
+  for (const item of items) {
+    if (item.type.startsWith('image/')) {
+      const file = item.getAsFile();
+      if (file) {
+        e.preventDefault();
+        uploadImageFile(file);
+        return;
+      }
+    }
+  }
+});
+
+el.messageInput.addEventListener('input', updateSendState);
+el.messageInput.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    openLinkModalFor(el.messageInput);
+    return;
+  }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+});
+el.sendBtn.addEventListener('click', sendMessage);
+
+let linkModalDownOnBackdrop = false;
+el.linkModal.addEventListener('mousedown', (e) => {
+  linkModalDownOnBackdrop = e.target === el.linkModal;
+});
+el.linkModal.addEventListener('click', (e) => {
+  if (linkModalDownOnBackdrop && e.target === el.linkModal) closeLinkModal();
+  linkModalDownOnBackdrop = false;
+});
+el.linkModalClose.addEventListener('click', closeLinkModal);
+el.linkCancelBtn.addEventListener('click', closeLinkModal);
+el.linkApplyBtn.addEventListener('click', applyLinkModal);
+el.linkTextInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    el.linkUrlInput.focus();
+  }
+});
+el.linkUrlInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    applyLinkModal();
+  }
+});
+
+let lightboxDownOnBackdrop = false;
+el.lightbox.addEventListener('mousedown', (e) => {
+  lightboxDownOnBackdrop = e.target === el.lightbox;
+});
+el.lightbox.addEventListener('click', (e) => {
+  if (lightboxDownOnBackdrop && e.target === el.lightbox) closeLightbox();
+  lightboxDownOnBackdrop = false;
+});
+el.lightboxClose.addEventListener('click', closeLightbox);
+
+document.addEventListener('keydown', (e) => {
+  if (e.altKey && e.key === 'ArrowLeft' && state.view === 'chat') {
+    e.preventDefault();
+    setView('home');
+  } else if (e.key === 'Escape') {
+    if (!el.linkModal.classList.contains('hidden')) {
+      closeLinkModal();
+    } else if (!el.lightbox.classList.contains('hidden')) {
+      closeLightbox();
+    } else if (!el.actorPopover.classList.contains('hidden')) {
+      el.actorPopover.classList.add('hidden');
+    } else if (state.editingNoteId) {
+      state.editingNoteId = null;
+      renderFeed(false, true);
+    } else if (state.view === 'chat' && !el.messageInput.value.trim()) {
+      setView('home');
+    }
+  }
+});
+
+// Silent diff-checked background sync every 15s (0 DOM mutations when unchanged)
+setInterval(() => {
+  const b = activeBoard();
+  if (b && !state.sending && state.view === 'chat' && !document.hidden) {
+    loadNotes(b.slug, false);
+  }
+}, 15_000);
+
+applyTheme();
+hydrateFromLocalSnapshot();
+loadAll();
