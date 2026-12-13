@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
 """
-Lemon Quick Badge — ultra-lightweight native Linux GTK3 + WebKit2 shell.
+Lemon Quick Badge — self-contained native Linux desktop app (GTK3 + WebKit2).
 
-Runs on XWayland (GDK_BACKEND=x11) so Ubuntu GNOME Mutter natively honors
-_NET_WM_STATE_ABOVE (`window.set_keep_above(True)`), allowing the badge to
-float reliably above IDE, browser, and terminal windows.
+- Single-instance via Gtk.Application (re-launching raises & focuses existing window).
+- Manages its own local Node proxy bridge (server.mjs) automatically if not running.
+- Runs under XWayland (GDK_BACKEND=x11) so Ubuntu GNOME Mutter natively honors
+  _NET_WM_STATE_ABOVE (`Always on Top` above IDE, browser, and terminal windows).
 """
 
+import atexit
 import json
 import os
 import subprocess
 import sys
+import time
+import urllib.request
 from pathlib import Path
 
-# Must be set before importing Gtk/Gdk so Mutter honors _NET_WM_STATE_ABOVE
+# Ensure Mutter honors _NET_WM_STATE_ABOVE on Wayland sessions
 os.environ.setdefault("GDK_BACKEND", "x11")
-# Avoid noisy GPU/DMA-BUF compositing glitches on VM graphics drivers
 os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
 
 import gi  # noqa: E402
@@ -24,22 +27,73 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
 
-from gi.repository import Gdk, GLib, Gtk, WebKit2  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+APP_ID = "stack.lemon.quick-badge"
+PORT = int(os.environ.get("BADGE_PORT", "4271"))
+BASE_URL = f"http://127.0.0.1:{PORT}"
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "lemon-quick-badge"
 WEBKIT_DATA_DIR = CACHE_DIR / "webkit-data"
 WEBKIT_CACHE_DIR = CACHE_DIR / "webkit-cache"
+SERVER_LOG = CACHE_DIR / "server.log"
 ICON_PATH = SCRIPT_DIR / "icon.svg"
 
 
-class QuickBadgeWindow(Gtk.Window):
-    def __init__(self, url: str, always_on_top: bool = True) -> None:
-        super().__init__(title="🍋 Lemon Quick Badge")
+def is_server_healthy(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(f"{url}/local/health", timeout=0.6) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+class ManagedServer:
+    """Starts quick-badge/server.mjs on demand and stops it cleanly if we spawned it."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+        self.proc: subprocess.Popen | None = None
+        atexit.register(self.stop)
+
+    def ensure_running(self) -> None:
+        if is_server_healthy(self.url):
+            return
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        env = os.environ.copy()
+        env["BADGE_PORT"] = str(PORT)
+        log_fp = open(SERVER_LOG, "ab")
+        self.proc = subprocess.Popen(
+            ["node", str(SCRIPT_DIR / "server.mjs")],
+            env=env,
+            stdout=log_fp,
+            stderr=log_fp,
+            start_new_session=True,
+        )
+        for _ in range(30):
+            if is_server_healthy(self.url):
+                return
+            time.sleep(0.08)
+
+    def stop(self) -> None:
+        if self.proc and self.proc.poll() is None:
+            try:
+                self.proc.terminate()
+                self.proc.wait(timeout=1.5)
+            except Exception:
+                try:
+                    self.proc.kill()
+                except Exception:
+                    pass
+        self.proc = None
+
+
+class QuickBadgeWindow(Gtk.ApplicationWindow):
+    def __init__(self, app: Gtk.Application, url: str, always_on_top: bool = True) -> None:
+        super().__init__(application=app, title="🍋 Lemon Quick Badge")
         self.always_on_top = always_on_top
 
-        self.set_wmclass("LemonQuickBadge", "LemonQuickBadge")
         self.set_default_size(420, 740)
         self.set_size_request(340, 480)
         self.set_keep_above(always_on_top)
@@ -49,7 +103,6 @@ class QuickBadgeWindow(Gtk.Window):
             except Exception:
                 pass
 
-        # Persistent storage so localStorage (board, hero, theme, workstation) survives restarts
         WEBKIT_DATA_DIR.mkdir(parents=True, exist_ok=True)
         WEBKIT_CACHE_DIR.mkdir(parents=True, exist_ok=True)
         data_manager = WebKit2.WebsiteDataManager(
@@ -62,7 +115,6 @@ class QuickBadgeWindow(Gtk.Window):
         ucm.register_script_message_handler("lemonShell")
         ucm.connect("script-message-received::lemonShell", self._on_js_message)
 
-        # Inject native shell bridge before page scripts execute
         init_script = WebKit2.UserScript(
             f"""
             window.__LEMON_SHELL__ = {{
@@ -88,21 +140,16 @@ class QuickBadgeWindow(Gtk.Window):
         settings.set_enable_html5_local_storage(True)
         settings.set_enable_smooth_scrolling(True)
 
-        # Keep window title synced with active board (`🍋 Инициативы (38) · Lemon Quick Badge`)
         self.webview.connect("notify::title", self._on_title_changed)
-        # Open external links (target="_blank" / YouTube / Открыть ↗) in default desktop browser
         self.webview.connect("create", self._on_create_popup)
         self.webview.connect("decide-policy", self._on_decide_policy)
-
         self.connect("key-press-event", self._on_key_press)
-        self.connect("destroy", Gtk.main_quit)
 
         self.add(self.webview)
         self.webview.load_uri(url)
         self.show_all()
 
-        # Re-assert keep_above after first map so Mutter applies it cleanly
-        GLib.timeout_add(150, self._reassert_keep_above)
+        GLib.timeout_add(160, self._reassert_keep_above)
 
     def _reassert_keep_above(self) -> bool:
         self.set_keep_above(self.always_on_top)
@@ -115,8 +162,7 @@ class QuickBadgeWindow(Gtk.Window):
 
     def _on_js_message(self, _ucm, js_result) -> None:
         try:
-            raw = js_result.get_js_value().to_string()
-            payload = json.loads(raw)
+            payload = json.loads(js_result.get_js_value().to_string())
         except Exception:
             return
         if payload.get("cmd") == "set_always_on_top":
@@ -154,11 +200,34 @@ class QuickBadgeWindow(Gtk.Window):
         return False
 
 
-def main() -> None:
-    url = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:4271"
-    QuickBadgeWindow(url=url, always_on_top=True)
-    Gtk.main()
+class LemonQuickBadgeApp(Gtk.Application):
+    def __init__(self, url: str) -> None:
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
+        self.url = url
+        self.server = ManagedServer(url)
+        self.win: QuickBadgeWindow | None = None
+
+    def do_activate(self) -> None:
+        if self.win is not None:
+            self.win.present()
+            self.win.set_keep_above(self.win.always_on_top)
+            return
+        self.server.ensure_running()
+        self.win = QuickBadgeWindow(self, self.url, always_on_top=True)
+        self.win.connect("destroy", self._on_win_destroy)
+
+    def _on_win_destroy(self, _win) -> None:
+        self.win = None
+        self.server.stop()
+
+
+def main() -> int:
+    GLib.set_prgname("lemon-quick-badge")
+    GLib.set_application_name("Lemon Quick Badge")
+    url = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1].startswith("http") else BASE_URL
+    app = LemonQuickBadgeApp(url)
+    return app.run(None)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

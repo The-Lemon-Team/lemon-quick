@@ -26,7 +26,20 @@ try {
     buildHeroAvatarSvgMarkup = avatarsMod.buildHeroAvatarSvgMarkup;
   }
 } catch {
-  // Optional fallback when running outside LemonStack monorepo
+  // Standalone package fallback: load bundled hero-avatars.json next to server.mjs
+  try {
+    const localSvgPath = path.join(__dirname, 'hero-avatars.json');
+    if (fs.existsSync(localSvgPath)) {
+      const svgMap = JSON.parse(fs.readFileSync(localSvgPath, 'utf-8'));
+      buildHeroAvatarSvgMarkup = (key) => {
+        const clean = String(key || 'alexey').trim().replace(/["<>]/g, '');
+        const inner = svgMap[clean] || svgMap.default || '';
+        return `<svg viewBox="0 0 100 100" class="w-full h-full block pointer-events-none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${clean}">${inner}</svg>`;
+      };
+    }
+  } catch {
+    // ignore
+  }
 }
 
 const MIME = {

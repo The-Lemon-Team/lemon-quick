@@ -14,6 +14,7 @@
     "badge": "node quick-badge/server.mjs",
     "badge:linux": "bash quick-badge/lemon-badge.sh",
     "badge:install-linux": "bash quick-badge/install-linux.sh",
+    "badge:deb": "bash quick-badge/build-deb.sh",
     "badge:stop": "bash quick-badge/lemon-badge.sh --stop",
     "tauri:badge": "tauri dev --config src-tauri/tauri.badge.conf.json",
     "tauri:badge:build": "tauri build --config src-tauri/tauri.badge.conf.json"
