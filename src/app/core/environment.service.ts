@@ -1,0 +1,79 @@
+import { Injectable, computed, signal } from '@angular/core';
+import { ServerEnvKey, ServerEnvOption } from './chat-types';
+
+const STORAGE_KEY = 'lemon_timelines_chat_env';
+
+const isTauriRuntime = (): boolean =>
+  typeof window !== 'undefined' && Boolean((window as unknown as { __TAURI__?: unknown }).__TAURI__);
+
+export const SERVER_ENV_OPTIONS: readonly ServerEnvOption[] = [
+  {
+    key: 'proxy',
+    label: 'Dev Proxy (LAN)',
+    shortLabel: 'Proxy · LAN',
+    boardsApiBase: '/api',
+    busApiBase: '/bus-api',
+    heroesAssetsBase: '/heroes-assets',
+  },
+  {
+    key: 'lan',
+    label: 'Prod LAN (192.168.1.100)',
+    shortLabel: 'Prod LAN',
+    boardsApiBase: 'http://192.168.1.100:3060/api',
+    busApiBase: 'http://192.168.1.100:3000/api/bus',
+    heroesAssetsBase: 'http://192.168.1.100:4250',
+  },
+  {
+    key: 'local',
+    label: 'Localhost (127.0.0.1)',
+    shortLabel: 'Local Dev',
+    boardsApiBase: 'http://127.0.0.1:3060/api',
+    busApiBase: 'http://127.0.0.1:3000/api/bus',
+    heroesAssetsBase: 'http://127.0.0.1:4250',
+  },
+  {
+    key: 'tailscale',
+    label: 'Tailscale (100.72.50.18)',
+    shortLabel: 'Tailscale',
+    boardsApiBase: 'http://100.72.50.18:3060/api',
+    busApiBase: 'http://100.72.50.18:3000/api/bus',
+    heroesAssetsBase: 'http://100.72.50.18:4250',
+  },
+];
+
+@Injectable({ providedIn: 'root' })
+export class EnvironmentService {
+  readonly options = SERVER_ENV_OPTIONS;
+  private readonly envKey = signal<ServerEnvKey>(this.restore());
+
+  readonly activeKey = this.envKey.asReadonly();
+  readonly current = computed<ServerEnvOption>(
+    () => this.options.find((opt) => opt.key === this.envKey()) ?? this.options[0],
+  );
+  readonly boardsApiBase = computed(() => this.current().boardsApiBase);
+  readonly busApiBase = computed(() => this.current().busApiBase);
+
+  setEnv(key: ServerEnvKey): void {
+    if (!this.options.some((opt) => opt.key === key)) return;
+    this.envKey.set(key);
+    try {
+      localStorage.setItem(STORAGE_KEY, key);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private restore(): ServerEnvKey {
+    const fallback: ServerEnvKey = isTauriRuntime() ? 'lan' : 'proxy';
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY) as ServerEnvKey | null;
+      if (saved && this.options.some((opt) => opt.key === saved)) {
+        if (isTauriRuntime() && saved === 'proxy') return 'lan';
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return fallback;
+  }
+}

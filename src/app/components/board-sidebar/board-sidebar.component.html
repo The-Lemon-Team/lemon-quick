@@ -1,0 +1,144 @@
+<aside class="chat-island sidebar-shell flex h-full flex-col gap-3 p-3" aria-label="Список досок">
+  <!-- Brand + Workstation -->
+  <header class="flex items-center justify-between gap-2 px-1">
+    <div class="flex min-w-0 items-center gap-2.5">
+      <div class="lemon-mascot-badge flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-xl shadow-md">
+        🍋
+      </div>
+      <div class="min-w-0">
+        <h1 class="font-display truncate text-[15px] font-extrabold tracking-tight">Lemon Chat</h1>
+        <p class="chat-muted truncate text-[11px] font-medium">Доски · TimeLines</p>
+      </div>
+    </div>
+
+    <button
+      type="button"
+      class="cartoon-icon-btn h-8 w-8 rounded-xl text-sm"
+      title="Обновить список досок"
+      aria-label="Обновить список досок"
+      (click)="reload.emit()"
+    >
+      🔄
+    </button>
+  </header>
+
+  <!-- Workstation + Server Env row -->
+  <div class="flex flex-wrap items-center justify-between gap-1.5 px-0.5">
+    <div class="ws-pill-group inline-flex items-center rounded-full p-0.5" role="group" aria-label="Рабочая станция">
+      @for (ws of workstations(); track ws) {
+        <button
+          type="button"
+          class="ws-pill rounded-full px-2 py-0.5 text-[10px] font-bold transition"
+          [class.ws-pill--active]="workstation() === ws"
+          (click)="workstationChange.emit(ws)"
+        >
+          {{ ws }}
+        </button>
+      }
+    </div>
+
+    <select
+      class="env-select rounded-full px-2.5 py-1 text-[10px] font-bold outline-none"
+      [value]="envKey()"
+      aria-label="Окружение сервера"
+      (change)="onEnvSelect($event)"
+    >
+      @for (opt of envOptions(); track opt.key) {
+        <option [value]="opt.key">{{ opt.shortLabel }}</option>
+      }
+    </select>
+  </div>
+
+  <!-- Search + Favorites filter -->
+  <div class="flex items-center gap-1.5">
+    <label class="cartoon-search flex min-w-0 flex-1 items-center gap-1.5 rounded-2xl px-3 py-1.5">
+      <span class="text-xs opacity-70" aria-hidden="true">🔍</span>
+      <input
+        type="search"
+        class="w-full bg-transparent text-xs outline-none placeholder:opacity-60"
+        placeholder="Найти доску…"
+        [value]="search()"
+        (input)="onSearchInput($event)"
+      />
+    </label>
+
+    <button
+      type="button"
+      class="cartoon-pill-btn shrink-0 rounded-2xl px-2.5 py-1.5 text-xs font-bold"
+      [class.cartoon-pill-btn--active]="favoritesOnly()"
+      [attr.aria-pressed]="favoritesOnly()"
+      title="Только избранные доски"
+      (click)="favoritesOnlyToggle.emit()"
+    >
+      ★
+    </button>
+  </div>
+
+  <!-- Boards List -->
+  <div class="scroll-thin min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5" role="listbox" aria-label="Доски">
+    @if (loading() && !boards().length) {
+      <div class="chat-muted py-10 text-center text-xs">Загружаем доски…</div>
+    } @else if (!boards().length) {
+      <div class="chat-muted py-10 text-center text-xs">
+        <div class="mb-1 text-2xl">🫧</div>
+        Досок по фильтру нет
+      </div>
+    } @else {
+      @for (board of boards(); track board.slug) {
+        <div
+          role="option"
+          tabindex="0"
+          class="board-row group flex cursor-pointer items-center gap-2.5 rounded-2xl p-2 transition"
+          [class.board-row--active]="activeSlug() === board.slug"
+          [attr.aria-selected]="activeSlug() === board.slug"
+          (click)="selectBoard.emit(board.slug)"
+          (keydown.enter)="selectBoard.emit(board.slug)"
+          (keydown.space)="$event.preventDefault(); selectBoard.emit(board.slug)"
+        >
+          <div
+            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-lg shadow-sm"
+            [style.background]="boardAccent(board) + '28'"
+            [style.border]="'1.5px solid ' + boardAccent(board) + '66'"
+          >
+            {{ boardIcon(board) }}
+          </div>
+
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1">
+              <span class="truncate text-[13px] font-bold leading-tight">{{ board.title }}</span>
+              @if (board.privacy === 'PRIVATE') {
+                <span class="text-[10px]" title="Приватная доска">🔒</span>
+              }
+            </div>
+            <div class="mt-0.5 flex items-center gap-1.5 text-[10px]">
+              <span class="chat-muted font-semibold">{{ boardModeLabel(board) }}</span>
+              @if (board.seasonsEnabled) {
+                <span class="rounded-full bg-amber-400/20 px-1.5 py-0.2 text-[9px] font-bold text-amber-300">
+                  Seasons
+                </span>
+              }
+            </div>
+          </div>
+
+          <div class="flex shrink-0 flex-col items-end gap-1">
+            <span class="board-count-badge rounded-full px-2 py-0.5 text-[10px] font-extrabold">
+              {{ board.notesCount }}
+            </span>
+            <button
+              type="button"
+              class="text-xs leading-none transition"
+              [class.opacity-100]="board.isFavorite"
+              [class.text-amber-400]="board.isFavorite"
+              [class.opacity-25]="!board.isFavorite"
+              [class.group-hover:opacity-75]="!board.isFavorite"
+              [title]="board.isFavorite ? 'Убрать из избранного' : 'В избранное'"
+              (click)="onFavoriteClick($event, board)"
+            >
+              ★
+            </button>
+          </div>
+        </div>
+      }
+    }
+  </div>
+</aside>

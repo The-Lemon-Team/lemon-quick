@@ -1,0 +1,193 @@
+<section class="chat-island chat-stage-shell flex h-full min-w-0 flex-col overflow-hidden" aria-label="Чат доски">
+  <!-- Header -->
+  <header class="chat-stage-head flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+    <div class="flex min-w-0 flex-1 items-center gap-2">
+      @if (compact()) {
+        <select
+          class="compact-board-select min-w-0 max-w-[210px] truncate rounded-2xl px-3 py-1.5 text-xs font-extrabold outline-none"
+          [value]="activeBoard()?.slug ?? ''"
+          aria-label="Выбрать доску"
+          (change)="onBoardDropdownChange($event)"
+        >
+          @for (board of boards(); track board.slug) {
+            <option [value]="board.slug" [selected]="board.slug === activeBoard()?.slug">
+              {{ board.title }} ({{ board.notesCount }})
+            </option>
+          }
+        </select>
+      } @else {
+        @if (activeBoard(); as board) {
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h2 class="font-display truncate text-[16px] font-extrabold tracking-tight">
+                {{ board.title }}
+              </h2>
+              @if (board.privacy === 'PRIVATE') {
+                <span class="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                  🔒 Приватная
+                </span>
+              } @else {
+                <span class="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                  ● Публичная
+                </span>
+              }
+            </div>
+            <p class="chat-muted mt-0.5 truncate text-[11px]">
+              {{ board.notesCount }} сообщений · {{ pinnedCount() }} закрепл.
+              @if (board.description) {
+                · {{ board.description }}
+              }
+            </p>
+          </div>
+        } @else {
+          <h2 class="font-display text-sm font-extrabold">Выберите доску</h2>
+        }
+      }
+    </div>
+
+    <!-- Window & View Controls -->
+    <div class="flex shrink-0 items-center gap-1.5">
+      <button
+        type="button"
+        class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
+        [class.cartoon-pill-btn--active]="pinnedOnly()"
+        [title]="pinnedOnly() ? 'Показать все сообщения' : 'Только закреплённые'"
+        (click)="togglePinnedOnly.emit()"
+      >
+        📌 {{ pinnedCount() }}
+      </button>
+
+      <button
+        type="button"
+        class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs"
+        [title]="theme() === 'cosmic' ? 'Светлая пастель' : 'Космическая ночь'"
+        (click)="toggleTheme.emit()"
+      >
+        {{ theme() === 'cosmic' ? '🌤️' : '🌌' }}
+      </button>
+
+      <button
+        type="button"
+        class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
+        [class.cartoon-pill-btn--active]="compact()"
+        title="Переключить компактный режим (Compact View)"
+        (click)="toggleCompact.emit()"
+      >
+        {{ compact() ? '⤢ Полный' : '⤡ Compact' }}
+      </button>
+
+      <button
+        type="button"
+        class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs"
+        [class.cartoon-pill-btn--active]="alwaysOnTop()"
+        title="Поверх всех окон (Tauri)"
+        (click)="toggleAlwaysOnTop.emit()"
+      >
+        📍
+      </button>
+
+      <button
+        type="button"
+        class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
+        [class.cartoon-pill-btn--active]="tubeOpen()"
+        title="Показать / скрыть Космическую трубу NATS"
+        (click)="toggleTube.emit()"
+      >
+        🚀
+      </button>
+    </div>
+  </header>
+
+  <!-- Sub-bar: Message Search & Active Tag Filter -->
+  @if (!compact() || activeTag()) {
+    <div class="chat-subbar flex items-center gap-2 px-3.5 py-1.5">
+      @if (!compact()) {
+        <label class="cartoon-search flex min-w-0 flex-1 items-center gap-1.5 rounded-xl px-2.5 py-1">
+          <span class="text-[11px] opacity-65" aria-hidden="true">🔎</span>
+          <input
+            type="search"
+            class="w-full bg-transparent text-[11px] outline-none placeholder:opacity-60"
+            placeholder="Поиск по сообщениям, героям или #тегам…"
+            [value]="messageSearch()"
+            (input)="onSearchInput($event)"
+          />
+        </label>
+        <button
+          type="button"
+          class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs"
+          title="Обновить сообщения"
+          (click)="refresh.emit()"
+        >
+          ↻
+        </button>
+      }
+
+      @if (activeTag(); as tag) {
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 rounded-full bg-violet-500/25 px-2.5 py-0.5 text-[11px] font-bold text-violet-200"
+          (click)="clearTag.emit()"
+        >
+          #{{ tag }} <span aria-hidden="true">×</span>
+        </button>
+      }
+    </div>
+  }
+
+  <!-- Feed -->
+  <div #feedScroller class="scroll-thin chat-feed-vars min-h-0 flex-1 overflow-y-auto px-3.5 py-3">
+    <lemon-chat-feed
+      [messages]="messages()"
+      [density]="compact() ? 'compact' : 'comfortable'"
+      [loading]="loading()"
+      [showReply]="false"
+      emptyIcon="🪐"
+      emptyTitle="Пока тихо на этой доске"
+      emptyHint="Напишите первое сообщение от любого персонажа внизу"
+      (pin)="pinMessage.emit($event)"
+      (tagClick)="tagClick.emit($event)"
+    />
+  </div>
+
+  <!-- Composer Area -->
+  <footer class="chat-composer-wrap chat-feed-vars px-3 pb-3 pt-2">
+    <!-- 1-click favorite heroes row -->
+    @if (quickActors().length) {
+      <div class="no-scrollbar mb-2 flex flex-wrap items-center gap-1.5">
+        @if (!compact()) {
+          <span class="chat-muted shrink-0 text-[10px] font-bold uppercase tracking-wider">От имени:</span>
+        }
+        @for (hero of quickActors(); track hero.id) {
+          <button
+            type="button"
+            class="hero-quick-pill inline-flex shrink-0 items-center gap-1.5 rounded-full py-0.5 pl-1 pr-2.5 text-[11px] font-bold transition"
+            [class.hero-quick-pill--active]="selectedActorId() === hero.id"
+            [title]="hero.name"
+            (click)="actorChange.emit(hero.id)"
+          >
+            <lemon-actor-avatar
+              [avatar]="hero.avatarIcon"
+              [imageUrl]="hero.avatarImageUrl"
+              [displayName]="hero.name"
+              containerClass="w-5 h-5 rounded-full overflow-hidden shrink-0"
+            />
+            <span>{{ compact() ? shortHeroName(hero) : hero.name }}</span>
+          </button>
+        }
+      </div>
+    }
+
+    <lemon-chat-composer
+      [actors]="actors()"
+      [actorId]="selectedActorId()"
+      [busy]="sending()"
+      [disabled]="!activeBoard()"
+      placeholder="Написать в чат доски…"
+      tagsPlaceholder="#теги через запятую"
+      hint="Ctrl+Enter — отправить"
+      sendLabel="В чат"
+      (send)="send.emit($event)"
+      (actorChange)="actorChange.emit($event)"
+    />
+  </footer>
+</section>
