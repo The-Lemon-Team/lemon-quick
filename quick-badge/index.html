@@ -82,12 +82,25 @@
                   autocomplete="off"
                 />
               </label>
-              <select id="homeEnvSelect" class="popover__env" title="Окружение API">
-                <option value="proxy">Proxy · LAN</option>
-                <option value="lan">Prod LAN</option>
-                <option value="local">Local Dev</option>
-                <option value="tailscale">Tailscale</option>
-              </select>
+              <div class="env-picker">
+                <button
+                  id="envPickerBtn"
+                  type="button"
+                  class="env-trigger"
+                  aria-haspopup="listbox"
+                  aria-expanded="false"
+                  title="Окружение API"
+                >
+                  <span id="envLabel">Proxy · LAN</span>
+                  <span class="env-trigger__caret" aria-hidden="true">▾</span>
+                </button>
+                <div id="envMenu" class="env-menu hidden" role="listbox" aria-label="Окружение API">
+                  <button type="button" class="env-opt" data-env="proxy">Proxy · LAN</button>
+                  <button type="button" class="env-opt" data-env="lan">Prod LAN</button>
+                  <button type="button" class="env-opt" data-env="local">Local Dev</button>
+                  <button type="button" class="env-opt" data-env="tailscale">Tailscale</button>
+                </div>
+              </div>
             </div>
 
             <div id="homeFilterPills" class="home-filters" role="group" aria-label="Фильтры досок">
