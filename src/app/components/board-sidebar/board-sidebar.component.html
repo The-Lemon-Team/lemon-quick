@@ -1,4 +1,8 @@
-<aside class="chat-island sidebar-shell flex h-full flex-col gap-3 p-3" aria-label="Список досок">
+<aside
+  class="chat-island sidebar-shell flex h-full flex-col gap-3 p-3"
+  [class.mobile-flat-panel]="mobileMode()"
+  aria-label="Список досок"
+>
   <!-- Brand + Workstation -->
   <header class="flex items-center justify-between gap-2 px-1">
     <div class="flex min-w-0 items-center gap-2.5">
@@ -6,20 +10,34 @@
         🍋
       </div>
       <div class="min-w-0">
-        <h1 class="font-display truncate text-[15px] font-extrabold tracking-tight">Lemon Chat</h1>
+        <h1 class="font-display truncate text-[15px] font-extrabold tracking-tight">Lemon Quick</h1>
         <p class="chat-muted truncate text-[11px] font-medium">Доски · TimeLines</p>
       </div>
     </div>
 
-    <button
-      type="button"
-      class="cartoon-icon-btn h-8 w-8 rounded-xl text-sm"
-      title="Обновить список досок"
-      aria-label="Обновить список досок"
-      (click)="reload.emit()"
-    >
-      🔄
-    </button>
+    <div class="flex items-center gap-1.5">
+      @if (mobileMode()) {
+        <button
+          type="button"
+          class="cartoon-icon-btn h-9 w-9 rounded-xl text-sm"
+          [title]="theme() === 'cosmic' ? 'Светлая пастель' : 'Космическая ночь'"
+          aria-label="Переключить тему"
+          (click)="toggleTheme.emit()"
+        >
+          {{ theme() === 'cosmic' ? '🌤️' : '🌌' }}
+        </button>
+      }
+      <button
+        type="button"
+        class="cartoon-icon-btn rounded-xl text-sm"
+        [class]="mobileMode() ? 'h-9 w-9' : 'h-8 w-8'"
+        title="Обновить список досок"
+        aria-label="Обновить список досок"
+        (click)="reload.emit()"
+      >
+        🔄
+      </button>
+    </div>
   </header>
 
   <!-- Workstation + Server Env row -->

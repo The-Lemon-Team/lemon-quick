@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
   BoardActor,
+  BoardNoteMedia,
   BoardNoteView,
   BoardView,
   CreateNoteInput,
@@ -41,9 +42,8 @@ export class BoardsChatApiService {
     });
   }
 
-  listNotes(slug: string, limit = 120): Promise<BoardNoteView[]> {
-    const params = new HttpParams().set('limit', String(limit)).set('sort', 'desc');
-    return this.request<BoardNoteView[]>('GET', `/boards/${encodeURIComponent(slug)}/notes`, undefined, params);
+  listNotes(slug: string, _limit?: number): Promise<BoardNoteView[]> {
+    return this.request<BoardNoteView[]>('GET', `/boards/${encodeURIComponent(slug)}/notes`);
   }
 
   createNote(slug: string, input: CreateNoteInput): Promise<BoardNoteView> {
@@ -58,6 +58,17 @@ export class BoardsChatApiService {
 
   listActors(): Promise<BoardActor[]> {
     return this.request<BoardActor[]>('GET', '/actors');
+  }
+
+  async uploadMedia(file: File): Promise<BoardNoteMedia> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('folderPath', 'boards');
+    try {
+      return await firstValueFrom(this.http.post<BoardNoteMedia>(`${this.base}/media/upload`, form));
+    } catch (err) {
+      throw new Error(toApiErrorMessage(err));
+    }
   }
 
   private async request<T>(

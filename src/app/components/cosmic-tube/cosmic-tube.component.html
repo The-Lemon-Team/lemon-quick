@@ -1,6 +1,7 @@
 <aside
   class="cosmic-tube-shell relative flex h-full flex-col overflow-hidden rounded-[26px]"
   [class.cosmic-tube-shell--slim]="slim()"
+  [class.mobile-flat-panel]="mobileMode()"
   aria-label="Космическая труба событий NATS"
 >
   <!-- Decorative cartoon space backdrop inside the tube -->
@@ -30,6 +31,17 @@
   <header class="relative z-10 flex flex-col gap-2 border-b border-violet-300/15 bg-[#12102c]/70 px-3 py-2.5 backdrop-blur-md">
     <div class="flex items-center justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2">
+        @if (mobileMode()) {
+          <button
+            type="button"
+            class="tube-mini-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold"
+            aria-label="Вернуться в чат"
+            title="Вернуться в чат"
+            (click)="back.emit()"
+          >
+            ←
+          </button>
+        }
         <span class="text-base" aria-hidden="true">🚀</span>
         @if (!slim()) {
           <div class="min-w-0">

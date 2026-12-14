@@ -1,26 +1,28 @@
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
-import { BoardActor, BoardNoteView, BoardView } from '@lemon/boards-sdk';
+import { BoardActor, BoardNoteMedia, BoardNoteView, BoardView } from '@lemon/boards-sdk';
 import { ChatAttachment, ChatComposerActor, ChatMessage, ChatSendEvent } from '@lemon/universe-ui';
 import { BoardsChatApiService } from './boards-chat-api.service';
 import { EnvironmentService } from './environment.service';
 import { IdentityService } from './identity.service';
+import { MobileBridgeService } from './mobile-bridge.service';
 import { NatsBusService } from './nats-bus.service';
 
 const LAST_BOARD_KEY = 'lemon_timelines_chat_last_board';
 const LAST_ACTOR_KEY = 'lemon_timelines_chat_last_actor';
 
-function resolveAvatarUrl(rawUrl: string | null | undefined, heroesBase: string): string | null {
+function resolveAssetUrl(rawUrl: string | null | undefined, base: string): string | null {
   if (!rawUrl) return null;
-  if (/^https?:\/\//i.test(rawUrl)) return rawUrl;
-  const cleanBase = heroesBase.replace(/\/+$/, '');
+  if (/^(?:https?:|data:|blob:)/i.test(rawUrl)) return rawUrl;
+  const cleanBase = base.replace(/\/+$/, '');
   const cleanPath = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
-  return `${cleanBase}${cleanPath}`;
+  return cleanBase ? `${cleanBase}${cleanPath}` : cleanPath;
 }
 
 export function boardNoteToChatMessage(
   note: BoardNoteView,
   actorLookup: ReadonlyMap<string, BoardActor>,
   heroesBase: string,
+  mediaBase: string,
 ): ChatMessage {
   const attachments: ChatAttachment[] = (note.media ?? []).map((media, index) => ({
     id: media.id || `${note.id}-media-${index}`,
@@ -32,9 +34,9 @@ export function boardNoteToChatMessage(
           : media.kind === 'VIDEO'
             ? 'video'
             : 'document',
-    url: media.url,
+    url: resolveAssetUrl(media.url, mediaBase) ?? media.url,
     title: media.caption || media.filename,
-    thumbnailUrl: media.thumbnailUrl,
+    thumbnailUrl: resolveAssetUrl(media.thumbnailUrl, mediaBase) ?? media.thumbnailUrl,
   }));
   if (note.linkUrl) {
     attachments.push({
@@ -47,7 +49,7 @@ export function boardNoteToChatMessage(
 
   const matchedActor = note.actorId ? actorLookup.get(note.actorId) : undefined;
   const avatarIcon = note.actorAvatar || matchedActor?.avatarIcon || null;
-  const avatarUrl = resolveAvatarUrl(matchedActor?.avatarImageUrl, heroesBase);
+  const avatarUrl = resolveAssetUrl(matchedActor?.avatarImageUrl, heroesBase);
 
   return {
     id: note.id,
@@ -85,6 +87,7 @@ export class ChatWorkspaceStore implements OnDestroy {
   private readonly api = inject(BoardsChatApiService);
   private readonly env = inject(EnvironmentService);
   private readonly identity = inject(IdentityService);
+  private readonly mobile = inject(MobileBridgeService);
   private readonly bus = inject(NatsBusService);
 
   private pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -104,6 +107,8 @@ export class ChatWorkspaceStore implements OnDestroy {
   readonly loadingBoards = signal(false);
   readonly loadingNotes = signal(false);
   readonly sending = signal(false);
+  readonly uploadingMedia = signal(false);
+  readonly pendingMedia = signal<BoardNoteMedia[]>([]);
   readonly error = signal<string | null>(null);
   readonly toast = signal<string | null>(null);
 
@@ -128,19 +133,36 @@ export class ChatWorkspaceStore implements OnDestroy {
     });
   });
 
-  readonly chatActors = computed<ChatComposerActor[]>(() =>
-    this.actors().map(boardActorToComposerActor),
-  );
+  readonly chatActors = computed<ChatComposerActor[]>(() => {
+    const heroesBase = this.env.current().heroesAssetsBase;
+    return this.actors().map((actor) => ({
+      ...boardActorToComposerActor(actor),
+      avatarUrl: resolveAssetUrl(actor.avatarImageUrl, heroesBase),
+    }));
+  });
 
   readonly quickActors = computed<BoardActor[]>(() => {
-    const priority = ['actor-ginny', 'actor-alisa', 'actor-alexey', 'actor-easy'];
+    const priority = ['actor-ginny', 'actor-ganesh', 'actor-alisa', 'actor-alexey', 'actor-easy'];
+    const heroesBase = this.env.current().heroesAssetsBase;
     const all = this.actors();
     const picked: BoardActor[] = [];
     for (const id of priority) {
       const found = all.find((a) => a.id === id);
       if (found) picked.push(found);
     }
-    return picked.length ? picked : all.slice(0, 4);
+    const list = picked.length ? picked : all.slice(0, 5);
+    return list.map((actor) => ({
+      ...actor,
+      avatarImageUrl: resolveAssetUrl(actor.avatarImageUrl, heroesBase),
+    }));
+  });
+
+  readonly resolvedPendingMedia = computed(() => {
+    const mediaBase = this.env.mediaApiBase();
+    return this.pendingMedia().map((item) => ({
+      ...item,
+      previewUrl: resolveAssetUrl(item.thumbnailUrl || item.url, mediaBase) ?? item.url,
+    }));
   });
 
   readonly chatMessages = computed<ChatMessage[]>(() => {
@@ -162,9 +184,10 @@ export class ChatWorkspaceStore implements OnDestroy {
     // Chronological oldest-to-newest like a classic messenger stream
     const actorLookup = new Map(this.actors().map((a) => [a.id, a]));
     const heroesBase = this.env.current().heroesAssetsBase;
+    const mediaBase = this.env.mediaApiBase();
     return [...filtered]
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
-      .map((note) => boardNoteToChatMessage(note, actorLookup, heroesBase));
+      .map((note) => boardNoteToChatMessage(note, actorLookup, heroesBase, mediaBase));
   });
 
   readonly pinnedCount = computed(() => this.notes().filter((n) => n.isPinned).length);
@@ -247,20 +270,45 @@ export class ChatWorkspaceStore implements OnDestroy {
     if (actorId) this.writeStorage(LAST_ACTOR_KEY, actorId);
   }
 
+  async uploadMediaFiles(files: FileList | File[]): Promise<void> {
+    const list = Array.from(files).filter((f) => f.size > 0);
+    if (!list.length) return;
+    this.uploadingMedia.set(true);
+    this.error.set(null);
+    try {
+      for (const file of list) {
+        const uploaded = await this.api.uploadMedia(file);
+        this.pendingMedia.update((prev) => [...prev, uploaded]);
+      }
+      void this.mobile.tapHaptic('light');
+      this.showToast(list.length > 1 ? `📷 Прикреплено файлов: ${list.length}` : '📷 Фото прикреплено');
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.uploadingMedia.set(false);
+    }
+  }
+
+  removePendingMedia(index: number): void {
+    this.pendingMedia.update((prev) => prev.filter((_, i) => i !== index));
+  }
+
   async sendMessage(event: ChatSendEvent): Promise<void> {
     const board = this.activeBoard();
     if (!board || this.sending()) return;
 
     const actor =
       this.actors().find((a) => a.id === this.selectedActorId()) ?? this.actors()[0] ?? null;
+    const attached = this.pendingMedia();
 
     this.sending.set(true);
     this.error.set(null);
     try {
       const created = await this.api.createNote(board.slug, {
-        content: event.text,
-        style: 'MESSAGE',
+        content: event.text || '📷 Фото',
+        style: attached.length ? 'PHOTO' : 'MESSAGE',
         tags: event.tags,
+        media: attached.length ? attached : undefined,
         actorId: actor?.id ?? 'actor-ginny',
         actorName: actor?.name ?? 'Джинни',
         actorAvatar: actor?.avatarIcon ?? 'ginny',
@@ -271,11 +319,13 @@ export class ChatWorkspaceStore implements OnDestroy {
         y: Math.round(200 + Math.random() * 420),
       });
 
+      this.pendingMedia.set([]);
       this.notes.update((prev) => [created, ...prev]);
       this.boards.update((prev) =>
         prev.map((b) => (b.slug === board.slug ? { ...b, notesCount: b.notesCount + 1 } : b)),
       );
       this.bus.pushLocalBoardMessage(board.title, created.actorName, created.content);
+      void this.mobile.tapHaptic('medium');
       this.showToast(`Отправлено в «${board.title}» от ${created.actorName}`);
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));
@@ -288,6 +338,7 @@ export class ChatWorkspaceStore implements OnDestroy {
     try {
       const updated = await this.api.pinNote(message.id, !message.pinned);
       this.notes.update((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+      void this.mobile.tapHaptic('light');
       this.showToast(updated.isPinned ? 'Сообщение закреплено 📌' : 'Сообщение откреплено');
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));
@@ -305,6 +356,7 @@ export class ChatWorkspaceStore implements OnDestroy {
             return b.notesCount - a.notesCount;
           }),
       );
+      void this.mobile.tapHaptic('light');
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));
     }

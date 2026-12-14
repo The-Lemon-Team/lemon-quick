@@ -1,10 +1,14 @@
 import { Injectable, computed, signal } from '@angular/core';
+import { Capacitor } from '@capacitor/core';
 import { ServerEnvKey, ServerEnvOption } from './chat-types';
 
 const STORAGE_KEY = 'lemon_timelines_chat_env';
 
-const isTauriRuntime = (): boolean =>
-  typeof window !== 'undefined' && Boolean((window as unknown as { __TAURI__?: unknown }).__TAURI__);
+export const isDesktopOrMobileShell = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  const hasTauri = Boolean((window as unknown as { __TAURI__?: unknown }).__TAURI__);
+  return hasTauri || Capacitor.isNativePlatform();
+};
 
 export const SERVER_ENV_OPTIONS: readonly ServerEnvOption[] = [
   {
@@ -13,6 +17,7 @@ export const SERVER_ENV_OPTIONS: readonly ServerEnvOption[] = [
     shortLabel: 'Proxy · LAN',
     boardsApiBase: '/api',
     busApiBase: '/bus-api',
+    mediaApiBase: '',
     heroesAssetsBase: '/heroes-assets',
   },
   {
@@ -21,15 +26,8 @@ export const SERVER_ENV_OPTIONS: readonly ServerEnvOption[] = [
     shortLabel: 'Prod LAN',
     boardsApiBase: 'http://192.168.1.100:3060/api',
     busApiBase: 'http://192.168.1.100:3000/api/bus',
+    mediaApiBase: 'http://192.168.1.100:3005',
     heroesAssetsBase: 'http://192.168.1.100:4250',
-  },
-  {
-    key: 'local',
-    label: 'Localhost (127.0.0.1)',
-    shortLabel: 'Local Dev',
-    boardsApiBase: 'http://127.0.0.1:3060/api',
-    busApiBase: 'http://127.0.0.1:3000/api/bus',
-    heroesAssetsBase: 'http://127.0.0.1:4250',
   },
   {
     key: 'tailscale',
@@ -37,13 +35,27 @@ export const SERVER_ENV_OPTIONS: readonly ServerEnvOption[] = [
     shortLabel: 'Tailscale',
     boardsApiBase: 'http://100.72.50.18:3060/api',
     busApiBase: 'http://100.72.50.18:3000/api/bus',
+    mediaApiBase: 'http://100.72.50.18:3005',
     heroesAssetsBase: 'http://100.72.50.18:4250',
+  },
+  {
+    key: 'local',
+    label: 'Localhost (127.0.0.1)',
+    shortLabel: 'Local Dev',
+    boardsApiBase: 'http://127.0.0.1:3060/api',
+    busApiBase: 'http://127.0.0.1:3000/api/bus',
+    mediaApiBase: 'http://127.0.0.1:3005',
+    heroesAssetsBase: 'http://127.0.0.1:4250',
   },
 ];
 
 @Injectable({ providedIn: 'root' })
 export class EnvironmentService {
-  readonly options = SERVER_ENV_OPTIONS;
+  readonly isShell = isDesktopOrMobileShell();
+  readonly options: readonly ServerEnvOption[] = this.isShell
+    ? SERVER_ENV_OPTIONS.filter((opt) => opt.key !== 'proxy')
+    : SERVER_ENV_OPTIONS;
+
   private readonly envKey = signal<ServerEnvKey>(this.restore());
 
   readonly activeKey = this.envKey.asReadonly();
@@ -52,6 +64,7 @@ export class EnvironmentService {
   );
   readonly boardsApiBase = computed(() => this.current().boardsApiBase);
   readonly busApiBase = computed(() => this.current().busApiBase);
+  readonly mediaApiBase = computed(() => this.current().mediaApiBase);
 
   setEnv(key: ServerEnvKey): void {
     if (!this.options.some((opt) => opt.key === key)) return;
@@ -64,11 +77,11 @@ export class EnvironmentService {
   }
 
   private restore(): ServerEnvKey {
-    const fallback: ServerEnvKey = isTauriRuntime() ? 'lan' : 'proxy';
+    const fallback: ServerEnvKey = this.isShell ? 'lan' : 'proxy';
     try {
       const saved = localStorage.getItem(STORAGE_KEY) as ServerEnvKey | null;
       if (saved && this.options.some((opt) => opt.key === saved)) {
-        if (isTauriRuntime() && saved === 'proxy') return 'lan';
+        if (this.isShell && saved === 'proxy') return 'lan';
         return saved;
       }
     } catch {

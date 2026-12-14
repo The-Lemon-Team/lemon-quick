@@ -45,6 +45,9 @@ export class ChatStageComponent {
   readonly compact = input(false);
   readonly tubeOpen = input(true);
   readonly alwaysOnTop = input(false);
+  readonly mobileMode = input(false);
+  readonly pendingMedia = input<ReadonlyArray<{ id?: string; previewUrl: string; filename?: string | null }>>([]);
+  readonly uploadingMedia = input(false);
 
   readonly selectBoard = output<string>();
   readonly send = output<ChatSendEvent>();
@@ -59,8 +62,12 @@ export class ChatStageComponent {
   readonly toggleCompact = output<void>();
   readonly toggleTube = output<void>();
   readonly toggleAlwaysOnTop = output<void>();
+  readonly backToBoards = output<void>();
+  readonly uploadFiles = output<FileList>();
+  readonly removeMedia = output<number>();
 
   private lastScrollKey = '';
+  mobileSearchOpen = false;
 
   constructor() {
     effect(() => {
@@ -86,6 +93,21 @@ export class ChatStageComponent {
 
   onSearchInput(event: Event): void {
     this.messageSearchChange.emit((event.target as HTMLInputElement).value);
+  }
+
+  onFileSelected(event: Event): void {
+    const inputEl = event.target as HTMLInputElement;
+    if (inputEl.files?.length) {
+      this.uploadFiles.emit(inputEl.files);
+      inputEl.value = '';
+    }
+  }
+
+  toggleMobileSearch(): void {
+    this.mobileSearchOpen = !this.mobileSearchOpen;
+    if (!this.mobileSearchOpen && this.messageSearch()) {
+      this.messageSearchChange.emit('');
+    }
   }
 
   actorBadgeLetter(actor: BoardActor): string {

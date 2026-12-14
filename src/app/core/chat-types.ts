@@ -1,11 +1,14 @@
 export type ServerEnvKey = 'proxy' | 'lan' | 'local' | 'tailscale';
 
+export type MobileView = 'boards' | 'chat' | 'tube';
+
 export interface ServerEnvOption {
   key: ServerEnvKey;
   label: string;
   shortLabel: string;
   boardsApiBase: string;
   busApiBase: string;
+  mediaApiBase: string;
   heroesAssetsBase: string;
 }
 

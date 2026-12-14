@@ -21,12 +21,14 @@ export class CosmicTubeComponent {
   readonly activeDomain = input<CosmicDomainKind | 'all'>('all');
   readonly selectedEvent = input<CosmicEventItem | null>(null);
   readonly totalPublished = input(0);
+  readonly mobileMode = input(false);
 
   readonly togglePause = output<void>();
   readonly toggleNoisy = output<void>();
   readonly spawnSample = output<void>();
   readonly domainChange = output<CosmicDomainKind | 'all'>();
   readonly selectChip = output<string | null>();
+  readonly back = output<void>();
 
   readonly rulerTicks = COSMIC_RULER_TICKS;
   readonly nowYPercent = COSMIC_NOW_Y_PERCENT;

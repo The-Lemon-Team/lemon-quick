@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { BoardView, WorkstationUser } from '@lemon/boards-sdk';
 import { ServerEnvKey, ServerEnvOption } from '../../core/chat-types';
+import { ChatThemeKind } from '../../core/theme-mode.service';
 
 @Component({
   selector: 'app-board-sidebar',
@@ -18,6 +19,8 @@ export class BoardSidebarComponent {
   readonly workstations = input<readonly WorkstationUser[]>(['ПК-1', 'ПК-2', 'ПК-3']);
   readonly envKey = input<ServerEnvKey>('proxy');
   readonly envOptions = input<readonly ServerEnvOption[]>([]);
+  readonly mobileMode = input(false);
+  readonly theme = input<ChatThemeKind>('cosmic');
 
   readonly selectBoard = output<string>();
   readonly toggleFavorite = output<BoardView>();
@@ -26,6 +29,7 @@ export class BoardSidebarComponent {
   readonly workstationChange = output<WorkstationUser>();
   readonly envChange = output<ServerEnvKey>();
   readonly reload = output<void>();
+  readonly toggleTheme = output<void>();
 
   boardIcon(board: BoardView): string {
     const title = board.title.trim();

@@ -1,6 +1,7 @@
 <div
-  class="app-backdrop relative flex h-screen w-screen overflow-hidden p-3"
-  [class.app-backdrop--compact]="themeMode.compact()"
+  class="app-backdrop relative flex h-dvh w-screen flex-col overflow-hidden"
+  [class]="mobile.isMobileMode() ? 'p-0 pt-safe' : 'p-3'"
+  [class.app-backdrop--compact]="themeMode.compact() && !mobile.isMobileMode()"
 >
   <!-- Playful cartoon background scenery (stars / clouds / planets) -->
   <div class="app-scenery pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
@@ -11,13 +12,14 @@
 
   <!-- Main Workspace Grid -->
   <main
-    class="relative z-10 mx-auto flex h-full w-full min-w-0 gap-3 transition-all duration-200"
-    [class.max-w-[560px]]="themeMode.compact() && themeMode.tubeOpen()"
-    [class.max-w-[430px]]="themeMode.compact() && !themeMode.tubeOpen()"
+    class="relative z-10 mx-auto flex min-h-0 w-full min-w-0 flex-1 transition-all duration-200"
+    [class]="mobile.isMobileMode() ? 'flex-col gap-0' : 'gap-3'"
+    [class.max-w-[560px]]="!mobile.isMobileMode() && themeMode.compact() && themeMode.tubeOpen()"
+    [class.max-w-[430px]]="!mobile.isMobileMode() && themeMode.compact() && !themeMode.tubeOpen()"
   >
-    <!-- Left Column: Boards Sidebar (hidden in Compact View) -->
-    @if (!themeMode.compact()) {
-      <div class="w-[272px] shrink-0">
+    <!-- Left Column / Mobile Boards Screen -->
+    @if (mobile.isMobileMode() ? mobile.mobileView() === 'boards' : !themeMode.compact()) {
+      <div [class]="mobile.isMobileMode() ? 'min-h-0 flex-1 w-full' : 'w-[272px] shrink-0'">
         <app-board-sidebar
           [boards]="store.filteredBoards()"
           [activeSlug]="store.activeBoard()?.slug ?? null"
@@ -28,88 +30,147 @@
           [workstations]="identity.workstationOptions"
           [envKey]="env.activeKey()"
           [envOptions]="env.options"
-          (selectBoard)="store.selectBoard($event)"
+          [mobileMode]="mobile.isMobileMode()"
+          [theme]="themeMode.theme()"
+          (selectBoard)="onSelectBoard($event)"
           (toggleFavorite)="store.toggleFavoriteBoard($event)"
           (searchChange)="store.boardSearch.set($event)"
           (favoritesOnlyToggle)="store.favoritesOnly.set(!store.favoritesOnly())"
           (workstationChange)="identity.setWorkstation($event)"
           (envChange)="onEnvChange($event)"
           (reload)="store.reloadAll()"
+          (toggleTheme)="themeMode.toggleTheme()"
         />
       </div>
     }
 
-    <!-- Center Column: Board Chat Stage -->
-    <div class="min-w-0 flex-1">
-      <app-chat-stage
-        [boards]="store.boards()"
-        [activeBoard]="store.activeBoard()"
-        [messages]="store.chatMessages()"
-        [actors]="store.chatActors()"
-        [quickActors]="store.quickActors()"
-        [selectedActorId]="store.selectedActorId()"
-        [loading]="store.loadingNotes()"
-        [sending]="store.sending()"
-        [messageSearch]="store.messageSearch()"
-        [pinnedOnly]="store.pinnedOnly()"
-        [pinnedCount]="store.pinnedCount()"
-        [activeTag]="store.activeTag()"
-        [theme]="themeMode.theme()"
-        [compact]="themeMode.compact()"
-        [tubeOpen]="themeMode.tubeOpen()"
-        [alwaysOnTop]="themeMode.alwaysOnTop()"
-        (selectBoard)="store.selectBoard($event)"
-        (send)="store.sendMessage($event)"
-        (actorChange)="store.setSelectedActor($event)"
-        (pinMessage)="store.togglePin($event)"
-        (tagClick)="store.toggleTagFilter($event)"
-        (clearTag)="store.activeTag.set(null)"
-        (messageSearchChange)="store.messageSearch.set($event)"
-        (togglePinnedOnly)="store.pinnedOnly.set(!store.pinnedOnly())"
-        (refresh)="store.activeBoard() && store.loadNotes(store.activeBoard()!.slug)"
-        (toggleTheme)="themeMode.toggleTheme()"
-        (toggleCompact)="themeMode.toggleCompact()"
-        (toggleTube)="themeMode.toggleTube()"
-        (toggleAlwaysOnTop)="themeMode.toggleAlwaysOnTop()"
-      />
-    </div>
+    <!-- Center Column / Mobile Chat Screen -->
+    @if (!mobile.isMobileMode() || mobile.mobileView() === 'chat') {
+      <div class="min-h-0 min-w-0 flex-1">
+        <app-chat-stage
+          [boards]="store.boards()"
+          [activeBoard]="store.activeBoard()"
+          [messages]="store.chatMessages()"
+          [actors]="store.chatActors()"
+          [quickActors]="store.quickActors()"
+          [selectedActorId]="store.selectedActorId()"
+          [loading]="store.loadingNotes()"
+          [sending]="store.sending()"
+          [messageSearch]="store.messageSearch()"
+          [pinnedOnly]="store.pinnedOnly()"
+          [pinnedCount]="store.pinnedCount()"
+          [activeTag]="store.activeTag()"
+          [theme]="themeMode.theme()"
+          [compact]="themeMode.compact()"
+          [tubeOpen]="themeMode.tubeOpen()"
+          [alwaysOnTop]="themeMode.alwaysOnTop()"
+          [mobileMode]="mobile.isMobileMode()"
+          [pendingMedia]="store.resolvedPendingMedia()"
+          [uploadingMedia]="store.uploadingMedia()"
+          (selectBoard)="onSelectBoard($event)"
+          (send)="store.sendMessage($event)"
+          (actorChange)="store.setSelectedActor($event)"
+          (pinMessage)="store.togglePin($event)"
+          (tagClick)="store.toggleTagFilter($event)"
+          (clearTag)="store.activeTag.set(null)"
+          (messageSearchChange)="store.messageSearch.set($event)"
+          (togglePinnedOnly)="store.pinnedOnly.set(!store.pinnedOnly())"
+          (refresh)="store.activeBoard() && store.loadNotes(store.activeBoard()!.slug)"
+          (toggleTheme)="themeMode.toggleTheme()"
+          (toggleCompact)="themeMode.toggleCompact()"
+          (toggleTube)="onToggleTube()"
+          (toggleAlwaysOnTop)="themeMode.toggleAlwaysOnTop()"
+          (backToBoards)="setMobileView('boards')"
+          (uploadFiles)="store.uploadMediaFiles($event)"
+          (removeMedia)="store.removePendingMedia($event)"
+        />
+      </div>
+    }
 
-    <!-- Right Column: Vertical 8-Hour NATS Cosmic Tube -->
-    @if (themeMode.tubeOpen()) {
-      <div class="shrink-0 transition-all duration-200" [class]="themeMode.compact() ? 'w-[104px]' : 'w-[348px]'">
+    <!-- Right Column / Mobile Cosmic Tube Screen -->
+    @if (mobile.isMobileMode() ? mobile.mobileView() === 'tube' : themeMode.tubeOpen()) {
+      <div
+        class="transition-all duration-200"
+        [class]="
+          mobile.isMobileMode()
+            ? 'min-h-0 flex-1 w-full'
+            : themeMode.compact()
+              ? 'w-[104px] shrink-0'
+              : 'w-[348px] shrink-0'
+        "
+      >
         <app-cosmic-tube
           [chips]="bus.projectedChips()"
           [connected]="bus.connected()"
-          [slim]="themeMode.compact()"
+          [slim]="!mobile.isMobileMode() && themeMode.compact()"
           [paused]="bus.paused()"
           [showNoisy]="bus.showNoisyMetrics()"
           [activeDomain]="bus.activeDomain()"
           [selectedEvent]="bus.selectedEvent()"
           [totalPublished]="bus.status()?.totalPublished ?? 0"
+          [mobileMode]="mobile.isMobileMode()"
           (togglePause)="bus.togglePause()"
           (toggleNoisy)="bus.toggleNoisy()"
           (spawnSample)="bus.spawnSampleImpulse()"
           (domainChange)="bus.setDomainFilter($event)"
           (selectChip)="bus.selectChip($event)"
+          (back)="setMobileView('chat')"
         />
       </div>
     }
   </main>
 
+  <!-- Mobile Bottom Navigation Bar (shown on Boards & Cosmic Tube screens so Chat composer stays flush above keyboard) -->
+  @if (mobile.isMobileMode() && mobile.mobileView() !== 'chat') {
+    <nav class="mobile-bottom-nav relative z-20 flex items-center justify-around gap-1 px-2 pt-1.5 pb-safe-nav" aria-label="Навигация">
+      <button
+        type="button"
+        class="mobile-nav-btn flex flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[11px] font-bold transition"
+        [class.mobile-nav-btn--active]="mobile.mobileView() === 'boards'"
+        (click)="setMobileView('boards')"
+      >
+        <span class="text-base leading-none" aria-hidden="true">🗂️</span>
+        <span>Доски</span>
+      </button>
+
+      <button
+        type="button"
+        class="mobile-nav-btn flex flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[11px] font-bold transition"
+        [disabled]="!store.activeBoard()"
+        (click)="setMobileView('chat')"
+      >
+        <span class="text-base leading-none" aria-hidden="true">💬</span>
+        <span class="max-w-[96px] truncate">{{ store.activeBoard()?.title || 'Чат' }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="mobile-nav-btn flex flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[11px] font-bold transition"
+        [class.mobile-nav-btn--active]="mobile.mobileView() === 'tube'"
+        (click)="setMobileView('tube')"
+      >
+        <span class="text-base leading-none" aria-hidden="true">🚀</span>
+        <span>Труба</span>
+      </button>
+    </nav>
+  }
+
   <!-- Floating Error / Toast Banner -->
   @if (store.error(); as err) {
     <div
       role="alert"
-      class="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-rose-400/40 bg-rose-950/90 px-4 py-2 text-xs font-bold text-rose-100 shadow-2xl backdrop-blur-md"
+      class="fixed left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-full border border-rose-400/40 bg-rose-950/90 px-4 py-2 text-xs font-bold text-rose-100 shadow-2xl backdrop-blur-md"
+      [class]="mobile.isMobileMode() ? 'top-3' : 'bottom-5'"
     >
-      <span>⚠️ {{ err }}</span>
-      <button type="button" class="ml-1 opacity-75 hover:opacity-100" (click)="store.error.set(null)">✕</button>
+      <span class="truncate">⚠️ {{ err }}</span>
+      <button type="button" class="ml-1 shrink-0 opacity-75 hover:opacity-100" (click)="store.error.set(null)">✕</button>
     </div>
   } @else {
     @if (store.toast(); as toast) {
       <div
         role="status"
-        class="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-violet-300/35 bg-[#1e1848]/95 px-4 py-2 text-xs font-bold text-violet-50 shadow-2xl backdrop-blur-md"
+        class="fixed left-1/2 z-50 max-w-[92vw] -translate-x-1/2 truncate rounded-full border border-violet-300/35 bg-[#1e1848]/95 px-4 py-2 text-xs font-bold text-violet-50 shadow-2xl backdrop-blur-md"
+        [class]="mobile.isMobileMode() ? 'top-3' : 'bottom-5'"
       >
         ✨ {{ toast }}
       </div>

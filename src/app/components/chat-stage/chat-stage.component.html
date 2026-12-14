@@ -1,8 +1,24 @@
-<section class="chat-island chat-stage-shell flex h-full min-w-0 flex-col overflow-hidden" aria-label="Чат доски">
+<section
+  class="chat-island chat-stage-shell flex h-full min-w-0 flex-col overflow-hidden"
+  [class.mobile-flat-panel]="mobileMode()"
+  aria-label="Чат доски"
+>
   <!-- Header -->
-  <header class="chat-stage-head flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+  <header class="chat-stage-head flex items-center justify-between gap-2 px-3 py-2.5">
     <div class="flex min-w-0 flex-1 items-center gap-2">
-      @if (compact()) {
+      @if (mobileMode()) {
+        <button
+          type="button"
+          class="cartoon-icon-btn h-9 w-9 shrink-0 rounded-xl text-base font-extrabold"
+          aria-label="К списку досок"
+          title="К списку досок"
+          (click)="backToBoards.emit()"
+        >
+          ←
+        </button>
+      }
+
+      @if (compact() && !mobileMode()) {
         <select
           class="compact-board-select min-w-0 max-w-[210px] truncate rounded-2xl px-3 py-1.5 text-xs font-extrabold outline-none"
           [value]="activeBoard()?.slug ?? ''"
@@ -17,24 +33,26 @@
         </select>
       } @else {
         @if (activeBoard(); as board) {
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <h2 class="font-display truncate text-[16px] font-extrabold tracking-tight">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <h2 class="font-display truncate text-[15px] font-extrabold tracking-tight">
                 {{ board.title }}
               </h2>
-              @if (board.privacy === 'PRIVATE') {
-                <span class="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
-                  🔒 Приватная
-                </span>
-              } @else {
-                <span class="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                  ● Публичная
-                </span>
+              @if (!mobileMode()) {
+                @if (board.privacy === 'PRIVATE') {
+                  <span class="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                    🔒 Приватная
+                  </span>
+                } @else {
+                  <span class="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                    ● Публичная
+                  </span>
+                }
               }
             </div>
             <p class="chat-muted mt-0.5 truncate text-[11px]">
-              {{ board.notesCount }} сообщений · {{ pinnedCount() }} закрепл.
-              @if (board.description) {
+              {{ board.notesCount }} сообщ. · {{ pinnedCount() }} закрепл.
+              @if (!mobileMode() && board.description) {
                 · {{ board.description }}
               }
             </p>
@@ -47,6 +65,19 @@
 
     <!-- Window & View Controls -->
     <div class="flex shrink-0 items-center gap-1.5">
+      @if (mobileMode()) {
+        <button
+          type="button"
+          class="cartoon-icon-btn h-8 w-8 rounded-xl text-xs"
+          [class.cartoon-pill-btn--active]="mobileSearchOpen || !!messageSearch()"
+          title="Поиск в чате"
+          aria-label="Поиск в чате"
+          (click)="toggleMobileSearch()"
+        >
+          🔎
+        </button>
+      }
+
       <button
         type="button"
         class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
@@ -59,37 +90,50 @@
 
       <button
         type="button"
-        class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs"
+        class="cartoon-icon-btn rounded-xl text-xs"
+        [class]="mobileMode() ? 'h-8 w-8' : 'h-7 w-7'"
         [title]="theme() === 'cosmic' ? 'Светлая пастель' : 'Космическая ночь'"
         (click)="toggleTheme.emit()"
       >
         {{ theme() === 'cosmic' ? '🌤️' : '🌌' }}
       </button>
 
-      <button
-        type="button"
-        class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
-        [class.cartoon-pill-btn--active]="compact()"
-        title="Переключить компактный режим (Compact View)"
-        (click)="toggleCompact.emit()"
-      >
-        {{ compact() ? '⤢ Полный' : '⤡ Compact' }}
-      </button>
+      @if (!mobileMode()) {
+        <button
+          type="button"
+          class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
+          [class.cartoon-pill-btn--active]="compact()"
+          title="Переключить компактный режим (Compact View)"
+          (click)="toggleCompact.emit()"
+        >
+          {{ compact() ? '⤢ Полный' : '⤡ Compact' }}
+        </button>
+
+        <button
+          type="button"
+          class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs"
+          [class.cartoon-pill-btn--active]="alwaysOnTop()"
+          title="Поверх всех окон (Tauri)"
+          (click)="toggleAlwaysOnTop.emit()"
+        >
+          📍
+        </button>
+      } @else {
+        <button
+          type="button"
+          class="cartoon-icon-btn h-8 w-8 rounded-xl text-xs"
+          title="Обновить сообщения"
+          aria-label="Обновить сообщения"
+          (click)="refresh.emit()"
+        >
+          ↻
+        </button>
+      }
 
       <button
         type="button"
-        class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs"
-        [class.cartoon-pill-btn--active]="alwaysOnTop()"
-        title="Поверх всех окон (Tauri)"
-        (click)="toggleAlwaysOnTop.emit()"
-      >
-        📍
-      </button>
-
-      <button
-        type="button"
         class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
-        [class.cartoon-pill-btn--active]="tubeOpen()"
+        [class.cartoon-pill-btn--active]="!mobileMode() && tubeOpen()"
         title="Показать / скрыть Космическую трубу NATS"
         (click)="toggleTube.emit()"
       >
@@ -99,33 +143,35 @@
   </header>
 
   <!-- Sub-bar: Message Search & Active Tag Filter -->
-  @if (!compact() || activeTag()) {
-    <div class="chat-subbar flex items-center gap-2 px-3.5 py-1.5">
-      @if (!compact()) {
-        <label class="cartoon-search flex min-w-0 flex-1 items-center gap-1.5 rounded-xl px-2.5 py-1">
+  @if ((!mobileMode() && (!compact() || activeTag())) || (mobileMode() && (mobileSearchOpen || activeTag()))) {
+    <div class="chat-subbar flex items-center gap-2 px-3 py-1.5">
+      @if (!compact() || mobileSearchOpen) {
+        <label class="cartoon-search flex min-w-0 flex-1 items-center gap-1.5 rounded-xl px-2.5 py-1.5">
           <span class="text-[11px] opacity-65" aria-hidden="true">🔎</span>
           <input
             type="search"
-            class="w-full bg-transparent text-[11px] outline-none placeholder:opacity-60"
+            class="w-full bg-transparent text-xs outline-none placeholder:opacity-60"
             placeholder="Поиск по сообщениям, героям или #тегам…"
             [value]="messageSearch()"
             (input)="onSearchInput($event)"
           />
         </label>
-        <button
-          type="button"
-          class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs"
-          title="Обновить сообщения"
-          (click)="refresh.emit()"
-        >
-          ↻
-        </button>
+        @if (!mobileMode()) {
+          <button
+            type="button"
+            class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs"
+            title="Обновить сообщения"
+            (click)="refresh.emit()"
+          >
+            ↻
+          </button>
+        }
       }
 
       @if (activeTag(); as tag) {
         <button
           type="button"
-          class="inline-flex items-center gap-1 rounded-full bg-violet-500/25 px-2.5 py-0.5 text-[11px] font-bold text-violet-200"
+          class="inline-flex shrink-0 items-center gap-1 rounded-full bg-violet-500/25 px-2.5 py-0.5 text-[11px] font-bold text-violet-200"
           (click)="clearTag.emit()"
         >
           #{{ tag }} <span aria-hidden="true">×</span>
@@ -135,10 +181,10 @@
   }
 
   <!-- Feed -->
-  <div #feedScroller class="scroll-thin chat-feed-vars min-h-0 flex-1 overflow-y-auto px-3.5 py-3">
+  <div #feedScroller class="scroll-thin chat-feed-vars min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
     <lemon-chat-feed
       [messages]="messages()"
-      [density]="compact() ? 'compact' : 'comfortable'"
+      [density]="compact() || mobileMode() ? 'compact' : 'comfortable'"
       [loading]="loading()"
       [showReply]="false"
       emptyIcon="🪐"
@@ -150,11 +196,50 @@
   </div>
 
   <!-- Composer Area -->
-  <footer class="chat-composer-wrap chat-feed-vars px-3 pb-3 pt-2">
-    <!-- 1-click favorite heroes row -->
-    @if (quickActors().length) {
-      <div class="no-scrollbar mb-2 flex flex-wrap items-center gap-1.5">
-        @if (!compact()) {
+  <footer class="chat-composer-wrap chat-feed-vars px-3 pb-safe-composer pt-2">
+    <!-- Pending Media Previews -->
+    @if (pendingMedia().length) {
+      <div class="no-scrollbar mb-2 flex items-center gap-2 overflow-x-auto pb-0.5">
+        @for (item of pendingMedia(); track $index) {
+          <div class="media-preview-chip relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-violet-300/30">
+            <img
+              [src]="item.previewUrl"
+              [alt]="item.filename || 'Вложение'"
+              class="h-full w-full object-cover"
+            />
+            <button
+              type="button"
+              class="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-[11px] font-bold text-white"
+              aria-label="Удалить вложение"
+              (click)="removeMedia.emit($index)"
+            >
+              ×
+            </button>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- 1-click favorite heroes row + Photo Upload button -->
+    <div class="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto">
+      <label
+        class="cartoon-pill-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold"
+        [class.opacity-60]="uploadingMedia()"
+        title="Прикрепить фото или скриншот"
+      >
+        <input
+          type="file"
+          accept="image/*"
+          multiple
+          class="hidden"
+          [disabled]="uploadingMedia() || !activeBoard()"
+          (change)="onFileSelected($event)"
+        />
+        <span>{{ uploadingMedia() ? '⏳' : '📷' }}</span>
+      </label>
+
+      @if (quickActors().length) {
+        @if (!compact() && !mobileMode()) {
           <span class="chat-muted shrink-0 text-[10px] font-bold uppercase tracking-wider">От имени:</span>
         }
         @for (hero of quickActors(); track hero.id) {
@@ -171,20 +256,20 @@
               [displayName]="hero.name"
               containerClass="w-5 h-5 rounded-full overflow-hidden shrink-0"
             />
-            <span>{{ compact() ? shortHeroName(hero) : hero.name }}</span>
+            <span>{{ compact() || mobileMode() ? shortHeroName(hero) : hero.name }}</span>
           </button>
         }
-      </div>
-    }
+      }
+    </div>
 
     <lemon-chat-composer
       [actors]="actors()"
       [actorId]="selectedActorId()"
-      [busy]="sending()"
+      [busy]="sending() || uploadingMedia()"
       [disabled]="!activeBoard()"
       placeholder="Написать в чат доски…"
       tagsPlaceholder="#теги через запятую"
-      hint="Ctrl+Enter — отправить"
+      [hint]="mobileMode() ? '' : 'Ctrl+Enter — отправить'"
       sendLabel="В чат"
       (send)="send.emit($event)"
       (actorChange)="actorChange.emit($event)"
