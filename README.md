@@ -141,6 +141,27 @@ npm run tauri:badge:build
 
 ---
 
+## 📱 Мобильное приложение (Lemon Quick Badge · Capacitor + Android APK)
+
+Мобильное приложение (`stack.lemon.quick`) строится на базе сверхлёгкого одноколоночного **Lemon Quick Badge** (`quick-badge/` → `dist/quick-badge-mobile/`) под **Capacitor Android**:
+- **Мгновенный старт и одноколоночный UX:** плавный слайд `Доски` ↔ `Чат`, фильтры досок и сообщений (`Все`, `🐛 Баги`, `📌 Закрепл.`), быстрые теги `#bug` `#ux` `#ui` `#api` `#urgent` `#idea`, поповер героев, inline-редактирование (`✏️`), режим `☑️ TODO`, `🔗` ссылки, YouTube-превью, Lightbox и stale-while-revalidate кэш.
+- **Нативные возможности Android:** аппаратная кнопка «Назад» (закрывает Lightbox/модалки/поповер → возврат к списку досок → свернуть), синхронизация StatusBar со светлой/тёмной темой, тактильный отклик (`Haptics`), загрузка нескольких фото/скриншотов из галереи (`📷`) и встроенные оффлайн SVG-аватары героев.
+- **Сетевой мост LemonStack:** на Android автоматически отключается dev-прокси и используется прямое подключение к **Prod LAN (`192.168.1.100`)** или **Tailscale (`100.72.50.18`)**, включён `network_security_config.xml` (cleartext HTTP).
+
+```bash
+# Собрать мобильный пакет Lemon Quick Badge и синхронизировать с Android-проектом
+npm run cap:sync
+
+# Открыть в Android Studio
+npm run cap:open:android
+
+# Собрать готовый debug APK (через локальный Android SDK или Docker SDK 36)
+npm run android:apk
+# Результат: dist/lemon-quick-debug.apk
+```
+
+---
+
 ## 🧭 Структура проекта
 
 ```text
