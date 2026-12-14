@@ -2,7 +2,14 @@
 <html lang="ru" data-theme="light">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#faf8ff" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>Lemon Quick Badge · Быстрый баг-чат</title>
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="stylesheet" href="./styles.css" />
@@ -170,9 +177,9 @@
                   >
                     📋
                   </button>
-                  <label class="tool-btn" title="Прикрепить файл скриншота (или Ctrl+V)">
+                  <label class="tool-btn" title="Прикрепить фото или скриншот (или Ctrl+V)">
                     📷
-                    <input id="fileInput" type="file" accept="image/*" hidden />
+                    <input id="fileInput" type="file" accept="image/*" multiple hidden />
                   </label>
                   <button
                     id="todoModeBtn"

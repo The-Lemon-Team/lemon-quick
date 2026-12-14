@@ -31,15 +31,85 @@ const WORKSTATIONS = ['ПК-1', 'ПК-2', 'ПК-3'];
 const NOTES_LIMIT = 80;
 const NOTES_STALE_MS = 8_000;
 const isTauri = Boolean(window.__TAURI__);
+const cap = window.Capacitor || null;
+const isCapacitor = Boolean(cap?.isNativePlatform?.());
+const isMobileBundle = Boolean(window.__LEMON_QUICK_MOBILE__) || isCapacitor;
+const isStandalone = isTauri || isMobileBundle;
 const nativeLinuxShell = window.__LEMON_SHELL__ || null;
 
+let bundledAvatarSvgs = null;
+if (isStandalone) {
+  fetch('./hero-avatars.json')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((map) => {
+      if (map && typeof map === 'object') {
+        bundledAvatarSvgs = map;
+        try {
+          renderActorButton();
+          if (state.notes.length) renderFeed(false, true);
+        } catch {
+          // initial render not ready yet
+        }
+      }
+    })
+    .catch(() => {
+      // ignore if offline svg bundle missing
+    });
+}
+
+function resolveInitialEnv() {
+  const saved = loadLS('qb_env', isStandalone ? 'lan' : 'proxy');
+  if (isStandalone && saved === 'proxy') return 'lan';
+  return ENV_PRESETS[saved] ? saved : isStandalone ? 'lan' : 'proxy';
+}
+
+function isTouchLikeDevice() {
+  return (
+    isMobileBundle ||
+    (typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches)
+  );
+}
+
+function dismissMobileKeyboard() {
+  try {
+    const active = document.activeElement;
+    if (active && typeof active.blur === 'function' && active !== document.body) {
+      active.blur();
+    }
+    el.messageInput?.blur?.();
+    el.homeSearchInput?.blur?.();
+    el.actorSearchInput?.blur?.();
+  } catch {
+    // ignore blur error
+  }
+  if (isCapacitor) {
+    try {
+      cap?.Plugins?.Keyboard?.hide?.();
+    } catch {
+      // ignore if Keyboard plugin unavailable
+    }
+  }
+}
+
+function tapHaptic(style = 'LIGHT') {
+  if (!isCapacitor) return;
+  try {
+    cap?.Plugins?.Haptics?.impact?.({ style });
+  } catch {
+    // ignore if Haptics plugin unavailable
+  }
+}
+
+const initialSlug = loadLS('qb_board', '');
 const state = {
-  env: loadLS('qb_env', isTauri ? 'lan' : 'proxy'),
+  env: resolveInitialEnv(),
   theme: loadLS('qb_theme', 'light'),
   workstation: loadLS('qb_ws', 'ПК-1'),
-  view: 'chat',
+  view: isMobileBundle && !initialSlug ? 'home' : 'chat',
   boardFilter: 'all',
-  activeSlug: loadLS('qb_board', ''),
+  activeSlug: initialSlug,
   selectedActorId: loadLS('qb_actor', 'actor-ginny'),
   filter: 'all',
   tagFilter: null,
@@ -150,7 +220,7 @@ function saveJSON(key, value) {
 }
 
 function envCfg() {
-  return ENV_PRESETS[state.env] || ENV_PRESETS.proxy;
+  return ENV_PRESETS[state.env] || (isStandalone ? ENV_PRESETS.lan : ENV_PRESETS.proxy);
 }
 
 function identityHeaders() {
@@ -301,10 +371,24 @@ function renderRichTextWithYoutube(container, text, extraLinkUrl, extraLinkTitle
 function fetchYoutubeMeta(id, url) {
   if (ytMetaCache.has(id)) return Promise.resolve(ytMetaCache.get(id));
   if (ytInFlight.has(id)) return ytInFlight.get(id);
-  const req = fetch(`/local/youtube-oembed?id=${encodeURIComponent(id)}&url=${encodeURIComponent(url)}`)
+  const endpoint = isStandalone
+    ? `https://noembed.com/embed?url=${encodeURIComponent(url || `https://www.youtube.com/watch?v=${id}`)}`
+    : `/local/youtube-oembed?id=${encodeURIComponent(id)}&url=${encodeURIComponent(url)}`;
+  const req = fetch(endpoint)
     .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
-      if (data) ytMetaCache.set(id, data);
+    .then((raw) => {
+      if (!raw) return null;
+      const data = isStandalone
+        ? {
+            id,
+            url: url || `https://www.youtube.com/watch?v=${id}`,
+            isShorts: /\/shorts\//i.test(url || ''),
+            title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : null,
+            author: typeof raw.author_name === 'string' && raw.author_name.trim() ? raw.author_name.trim() : null,
+            thumbnailUrl: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+          }
+        : raw;
+      ytMetaCache.set(id, data);
       return data;
     })
     .catch(() => null)
@@ -436,10 +520,18 @@ function initialsOf(name) {
 function renderAvatarInto(container, { imageUrl, avatarIcon, name }) {
   container.innerHTML = '';
   const photoUrl = resolveHeroUrl(imageUrl);
-  const svgUrl = avatarIcon ? `/local/avatar/${encodeURIComponent(avatarIcon.trim())}.svg` : null;
+  const cleanKey = avatarIcon ? avatarIcon.trim() : '';
+  const svgUrl = cleanKey && !isStandalone ? `/local/avatar/${encodeURIComponent(cleanKey)}.svg` : null;
 
   const attachSvgOrInitials = () => {
     container.innerHTML = '';
+    if (isStandalone && bundledAvatarSvgs) {
+      const inner = bundledAvatarSvgs[cleanKey] || bundledAvatarSvgs.default || '';
+      if (inner) {
+        container.innerHTML = `<svg viewBox="0 0 100 100" style="width:100%;height:100%;display:block;pointer-events:none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${cleanKey.replace(/"/g, '')}">${inner}</svg>`;
+        return;
+      }
+    }
     if (!svgUrl) {
       container.textContent = initialsOf(name);
       return;
@@ -471,15 +563,24 @@ function renderAvatarInto(container, { imageUrl, avatarIcon, name }) {
 }
 
 const timeFmt = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
-const dateFmt = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: 'short' });
+const dateTimeFmt = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+});
 
 function formatTime(iso, todayKey) {
   try {
     const d = new Date(iso);
-    return d.toDateString() === todayKey ? timeFmt.format(d) : dateFmt.format(d);
+    return d.toDateString() === todayKey ? timeFmt.format(d) : dateTimeFmt.format(d);
   } catch {
     return '';
   }
+}
+
+function sortNotesNewestFirst(list) {
+  return [...list].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }
 
 function notesSignature(notes) {
@@ -503,6 +604,18 @@ function showToast(text) {
 function applyTheme() {
   document.documentElement.setAttribute('data-theme', state.theme);
   el.themeBtn.textContent = state.theme === 'light' ? '🌙' : '☀️';
+  const isDark = state.theme === 'dark';
+  const barColor = isDark ? '#13112d' : '#faf8ff';
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', barColor);
+  if (isCapacitor && cap?.Plugins?.StatusBar) {
+    const sb = cap.Plugins.StatusBar;
+    Promise.resolve()
+      .then(() => sb.setOverlaysWebView?.({ overlay: false }))
+      .then(() => sb.setStyle?.({ style: isDark ? 'DARK' : 'LIGHT' }))
+      .then(() => sb.setBackgroundColor?.({ color: barColor }))
+      .catch(() => {});
+  }
 }
 
 function activeBoard() {
@@ -546,14 +659,22 @@ function renderHeader() {
 
 function setView(nextView) {
   if (state.view === nextView) return;
+  if (isTouchLikeDevice()) {
+    dismissMobileKeyboard();
+  }
   state.view = nextView;
   el.actorPopover.classList.add('hidden');
   renderHeader();
   if (nextView === 'home') {
     renderHomeBoards();
-    setTimeout(() => el.homeSearchInput.focus(), 60);
+    if (!isTouchLikeDevice()) {
+      setTimeout(() => el.homeSearchInput.focus(), 60);
+    }
   } else {
-    setTimeout(() => el.messageInput.focus(), 60);
+    el.feedContainer.scrollTop = 0;
+    if (!isTouchLikeDevice()) {
+      setTimeout(() => el.messageInput.focus(), 60);
+    }
   }
 }
 
@@ -756,19 +877,20 @@ function renderActorList() {
       saveLS('qb_actor', a.id);
       el.actorPopover.classList.add('hidden');
       renderActorButton();
-      el.messageInput.focus();
+      if (!isTouchLikeDevice()) el.messageInput.focus();
     });
     frag.appendChild(btn);
   }
   el.actorList.appendChild(frag);
 }
 
-function renderFeed(scrollBottom = false, force = false) {
+function renderFeed(scrollTopReset = false, force = false) {
   const renderKey = `${state.activeSlug}|${state.filter}|${state.tagFilter || ''}|${state.editingNoteId || ''}|${notesSignature(state.notes)}`;
   if (!force && renderKey === state.renderedSig) {
-    if (scrollBottom) {
+    if (scrollTopReset) {
+      el.feedContainer.scrollTop = 0;
       requestAnimationFrame(() => {
-        el.feedContainer.scrollTop = el.feedContainer.scrollHeight;
+        el.feedContainer.scrollTop = 0;
       });
     }
     return;
@@ -986,9 +1108,10 @@ function renderFeed(scrollBottom = false, force = false) {
   }
   el.feedList.appendChild(frag);
 
-  if (scrollBottom) {
+  if (scrollTopReset) {
+    el.feedContainer.scrollTop = 0;
     requestAnimationFrame(() => {
-      el.feedContainer.scrollTop = el.feedContainer.scrollHeight;
+      el.feedContainer.scrollTop = 0;
     });
   }
 }
@@ -1023,8 +1146,11 @@ function updateSendState() {
 
 function fetchNotesDedup(slug) {
   if (inFlightNotes.has(slug)) return inFlightNotes.get(slug);
-  const req = apiFetch(`/boards/${encodeURIComponent(slug)}/notes?limit=${NOTES_LIMIT}&sort=desc`)
-    .then((notes) => {
+  // Request without ?limit because lemon-boards orders ASC before slicing limit,
+  // which would cut off newest messages on boards with >80 notes.
+  const req = apiFetch(`/boards/${encodeURIComponent(slug)}/notes`)
+    .then((rawNotes) => {
+      const notes = sortNotesNewestFirst(Array.isArray(rawNotes) ? rawNotes : []);
       notesCache.set(slug, { notes, fetchedAt: Date.now() });
       return notes;
     })
@@ -1044,6 +1170,7 @@ function prefetchBoardNotes(slug) {
 }
 
 function openBoardFromHome(slug) {
+  tapHaptic('LIGHT');
   selectBoard(slug);
   setView('chat');
 }
@@ -1053,6 +1180,7 @@ async function selectBoard(slug) {
   state.tagFilter = null;
   saveLS('qb_board', slug);
   renderHeader();
+  el.feedContainer.scrollTop = 0;
 
   // Stale-while-revalidate: render cached notes in <1ms before any network call
   const cached = notesCache.get(slug);
@@ -1067,14 +1195,14 @@ async function selectBoard(slug) {
   await loadNotes(slug, !cached);
 }
 
-async function loadNotes(slug, scrollBottom = false) {
+async function loadNotes(slug, scrollTopReset = false) {
   if (!notesCache.has(slug)) el.statusDot.textContent = '…';
   try {
     const notes = await fetchNotesDedup(slug);
     if (state.activeSlug === slug) {
       state.notes = notes;
       saveJSON(`qb_last_notes_${state.env}`, { slug, notes: notes.slice(0, 30) });
-      renderFeed(scrollBottom);
+      renderFeed(scrollTopReset);
     }
     el.statusDot.textContent = '● Live';
   } catch (err) {
@@ -1107,10 +1235,11 @@ function hydrateFromLocalSnapshot() {
     renderActorButton();
   }
   if (snapNotes?.slug && Array.isArray(snapNotes.notes)) {
-    notesCache.set(snapNotes.slug, { notes: snapNotes.notes, fetchedAt: 0 });
+    const sortedSnap = sortNotesNewestFirst(snapNotes.notes);
+    notesCache.set(snapNotes.slug, { notes: sortedSnap, fetchedAt: 0 });
     if (!state.activeSlug || state.activeSlug === snapNotes.slug) {
       state.activeSlug = snapNotes.slug;
-      state.notes = snapNotes.notes;
+      state.notes = sortedSnap;
     }
   }
   if (state.boards.length) {
@@ -1133,7 +1262,7 @@ async function loadAll() {
     );
 
     state.boards = sortBoards(boards);
-    state.actors = actors.map((actor) => {
+    const enrichedActors = actors.map((actor) => {
       const enriched =
         heroById.get(actor.id) ||
         (actor.avatarIcon ? heroByIcon.get(String(actor.avatarIcon).toLowerCase()) : null);
@@ -1143,6 +1272,20 @@ async function loadAll() {
         avatarIcon: actor.avatarIcon || enriched?.avatarIcon || null,
       };
     });
+    const seenActorIds = new Set(enrichedActors.map((a) => a.id));
+    for (const hero of heroAvatars) {
+      if (!hero?.id || !hero?.name || seenActorIds.has(hero.id)) continue;
+      seenActorIds.add(hero.id);
+      enrichedActors.push({
+        id: hero.id,
+        name: hero.name,
+        title: hero.title || '',
+        avatarIcon: hero.avatarIcon || null,
+        avatarImageUrl: hero.avatarImageUrl || null,
+        accentColor: hero.accentColor || '#7c3aed',
+      });
+    }
+    state.actors = enrichedActors;
 
     saveJSON(`qb_cache_boards_${state.env}`, state.boards);
     saveJSON(`qb_cache_actors_${state.env}`, state.actors);
@@ -1178,6 +1321,7 @@ async function toggleFavoriteBoard(board) {
     state.boards = sortBoards(state.boards.map((b) => (b.slug === updated.slug ? updated : b)));
     saveJSON(`qb_cache_boards_${state.env}`, state.boards);
     renderHomeBoards();
+    tapHaptic('LIGHT');
     showToast(updated.isFavorite ? `★ «${updated.title}» в избранном` : 'Убрано из избранного');
   } catch (err) {
     showToast(`⚠️ ${err.message}`);
@@ -1235,14 +1379,16 @@ async function sendMessage() {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    state.notes.unshift(created);
+    state.notes = sortNotesNewestFirst([created, ...state.notes.filter((n) => n.id !== created.id)]);
     notesCache.set(board.slug, { notes: state.notes, fetchedAt: Date.now() });
+    saveJSON(`qb_last_notes_${state.env}`, { slug: board.slug, notes: state.notes.slice(0, 30) });
     board.notesCount += 1;
     el.messageInput.value = '';
     state.pendingMedia = [];
     renderMediaPreviews();
     renderHeader();
     renderFeed(true, true);
+    tapHaptic('MEDIUM');
     showToast(`✨ Отправлено в «${board.title}»`);
     notifyDesktop(`Lemon Quick Badge · ${board.title}`, `${created.actorName}: ${created.content}`);
   } catch (err) {
@@ -1250,7 +1396,7 @@ async function sendMessage() {
   } finally {
     state.sending = false;
     updateSendState();
-    el.messageInput.focus();
+    if (!isTouchLikeDevice()) el.messageInput.focus();
   }
 }
 
@@ -1288,6 +1434,7 @@ async function togglePin(note) {
       notesCache.set(state.activeSlug, { notes: state.notes, fetchedAt: Date.now() });
     }
     renderFeed(false, true);
+    tapHaptic('LIGHT');
     showToast(updated.isPinned ? '📌 Закреплено' : 'Откреплено');
   } catch (err) {
     showToast(`⚠️ ${err.message}`);
@@ -1305,6 +1452,7 @@ async function invokeTauri(cmd, args) {
 }
 
 async function notifyDesktop(title, body) {
+  if (isStandalone) return;
   try {
     await fetch('/local/notify', {
       method: 'POST',
@@ -1478,7 +1626,8 @@ el.quickTagsRow.querySelectorAll('.q-tag').forEach((btn) => {
       state.selectedTags.add(tag);
       btn.classList.add('is-selected');
     }
-    el.messageInput.focus();
+    tapHaptic('LIGHT');
+    if (!isTouchLikeDevice()) el.messageInput.focus();
   });
 });
 
@@ -1490,10 +1639,12 @@ el.todoModeBtn.addEventListener('click', () => {
 
 el.insertLinkBtn.addEventListener('click', () => openLinkModalFor(el.messageInput));
 el.pasteClipBtn.addEventListener('click', () => pasteFromLinuxClipboard());
-el.fileInput.addEventListener('change', () => {
-  const file = el.fileInput.files?.[0];
-  if (file) uploadImageFile(file);
+el.fileInput.addEventListener('change', async () => {
+  const files = Array.from(el.fileInput.files || []);
   el.fileInput.value = '';
+  for (const file of files) {
+    await uploadImageFile(file);
+  }
 });
 
 el.messageInput.addEventListener('paste', (e) => {
@@ -1589,6 +1740,41 @@ setInterval(() => {
   }
 }, 15_000);
 
+// Mobile & Capacitor Native Shell setup
+if (isMobileBundle) {
+  document.documentElement.setAttribute('data-mobile', 'true');
+  el.pinTopBtn?.classList.add('hidden');
+  el.pasteClipBtn?.classList.add('hidden');
+  if (el.messageInput) {
+    el.messageInput.placeholder = 'Замечание, баг или заметка…';
+  }
+  const proxyOpt = el.envMenu?.querySelector('[data-env="proxy"]');
+  proxyOpt?.classList.add('hidden');
+}
+
+if (isCapacitor && cap?.Plugins?.App?.addListener) {
+  cap.Plugins.App.addListener('backButton', () => {
+    if (!el.lightbox.classList.contains('hidden')) {
+      closeLightbox();
+    } else if (!el.linkModal.classList.contains('hidden')) {
+      closeLinkModal();
+    } else if (!el.envMenu.classList.contains('hidden')) {
+      el.envMenu.classList.add('hidden');
+      el.envPickerBtn.setAttribute('aria-expanded', 'false');
+    } else if (!el.actorPopover.classList.contains('hidden')) {
+      el.actorPopover.classList.add('hidden');
+    } else if (state.editingNoteId) {
+      state.editingNoteId = null;
+      renderFeed(false, true);
+    } else if (state.view === 'chat') {
+      setView('home');
+    } else {
+      cap.Plugins.App.minimizeApp?.();
+    }
+  });
+}
+
 applyTheme();
+renderHeader();
 hydrateFromLocalSnapshot();
 loadAll();
