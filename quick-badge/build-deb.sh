@@ -25,6 +25,13 @@ cp "$SCRIPT_DIR/index.html" \
    "$SCRIPT_DIR/server.mjs" \
    "$SCRIPT_DIR/linux_window.py" \
    "$SCRIPT_DIR/icon.svg" \
+   "$SCRIPT_DIR/favicon.svg" \
+   "$SCRIPT_DIR/favicon.ico" \
+   "$SCRIPT_DIR/apple-touch-icon.png" \
+   "$SCRIPT_DIR/icon-192.png" \
+   "$SCRIPT_DIR/icon-512.png" \
+   "$SCRIPT_DIR/icon-512-maskable.png" \
+   "$SCRIPT_DIR/manifest.webmanifest" \
    "$STAGE_DIR/usr/lib/$PKG_NAME/"
 
 chmod 755 "$STAGE_DIR/usr/lib/$PKG_NAME/linux_window.py"

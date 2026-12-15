@@ -1,18 +1,68 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
-  <defs>
-    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#1e1848" />
-      <stop offset="1" stop-color="#4c1d95" />
+<defs>
+    <linearGradient id="bg" x1="10" y1="6" x2="118" y2="122" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b2c2e"/>
+      <stop offset="56%" stop-color="#134548"/>
+      <stop offset="100%" stop-color="#1d1a4c"/>
     </linearGradient>
-    <linearGradient id="lemon" x1="34" y1="30" x2="96" y2="96" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#fef08a" />
-      <stop offset="0.55" stop-color="#facc15" />
-      <stop offset="1" stop-color="#f59e0b" />
+    <radialGradient id="aura" cx="46%" cy="54%" r="48%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hair" x1="30" y1="28" x2="88" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f97316"/>
+      <stop offset="55%" stop-color="#ea580c"/>
+      <stop offset="100%" stop-color="#b8420c"/>
     </linearGradient>
+    <linearGradient id="skin" x1="38" y1="44" x2="78" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fef1e4"/>
+      <stop offset="100%" stop-color="#f7d7bc"/>
+    </linearGradient>
+    <linearGradient id="sweater" x1="26" y1="94" x2="92" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="bubble" x1="64" y1="12" x2="104" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#eef2f7"/>
+    </linearGradient>
+    <linearGradient id="badge" x1="35" y1="111" x2="55" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="52%" stop-color="#facc15"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <filter id="sh" x="-18%" y="-18%" width="136%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4.5" flood-color="#06161c" flood-opacity="0.42"/>
+    </filter>
+    <filter id="pin-sh" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="2.5" stdDeviation="2.5" flood-color="#042f2e" flood-opacity="0.45"/>
+    </filter>
+    <clipPath id="squircle"><rect width="128" height="128" rx="28"/></clipPath>
   </defs>
-  <rect x="6" y="6" width="116" height="116" rx="30" fill="url(#bg)" stroke="#c4b5fd" stroke-width="4" />
-  <ellipse cx="64" cy="68" rx="33" ry="26" transform="rotate(-24 64 68)" fill="url(#lemon)" stroke="#fff" stroke-width="3" />
-  <path d="M68 38 C76 26 91 26 94 35 C86 43 75 43 68 38 Z" fill="#34d399" stroke="#ecfdf5" stroke-width="2.5" />
-  <circle cx="95" cy="92" r="17" fill="#e11d48" stroke="#fff" stroke-width="3" />
-  <path d="M89 92 H101 M95 86 V98" stroke="#fff" stroke-width="3.2" stroke-linecap="round" />
+  <g clip-path="url(#squircle)">
+    <rect width="128" height="128" fill="url(#bg)"/>
+    <rect width="128" height="128" fill="url(#aura)"/>
+    <path d="M25 91 C22 55 34 30 58 30 C82 30 94 55 91 91 C89 100 81 103 75 101 L41 101 C35 103 27 100 25 91 Z" fill="url(#hair)" filter="url(#sh)"/>
+    <path d="M16 128 C20 103 36 96 58 96 C80 96 96 103 100 128 Z" fill="url(#sweater)" filter="url(#sh)"/>
+    <path d="M43 97 Q58 107 73 97" fill="none" stroke="#047857" stroke-width="3.6" stroke-linecap="round" opacity="0.65"/>
+    <rect x="49.5" y="85" width="17" height="16" rx="7.5" fill="#ecc4a4"/>
+    <rect x="35" y="45" width="46" height="47" rx="22" fill="url(#skin)"/>
+    <path d="M33 62 C34 39 82 39 83 62 C71 50 48 50 33 62 Z" fill="url(#hair)"/>
+    <path d="M44 42 C53 37 64 37 72 42" stroke="#fed7aa" stroke-width="2.4" stroke-linecap="round" opacity="0.45" fill="none"/>
+    <rect x="45.5" y="63.5" width="5.2" height="6.6" rx="2.6" fill="#133a35"/>
+    <rect x="65.3" y="63.5" width="5.2" height="6.6" rx="2.6" fill="#133a35"/>
+    <path d="M53 79.5 Q58 82.8 63 79.5" fill="none" stroke="#b9775e" stroke-width="2.6" stroke-linecap="round"/>
+    <g filter="url(#pin-sh)">
+      <rect x="43" y="109" width="4.4" height="2.4" rx="1.1" fill="#fefce8"/>
+      <rect x="35" y="111" width="20.5" height="12.5" rx="3" fill="url(#badge)" stroke="#fefce8" stroke-width="1.4"/>
+      <rect x="38.2" y="114.4" width="4.2" height="5.6" rx="1.4" fill="#1d1a4c"/>
+      <path d="M45 115.8 H52 M45 119 H50.2" stroke="#1d1a4c" stroke-width="1.7" stroke-linecap="round"/>
+    </g>
+    <g filter="url(#sh)">
+      <path d="M74 13 H93 C100.2 13 106 18.8 106 26 C106 33.2 100.2 39 93 39 H77.5 C74 42.5 70.2 44.5 67.5 44.8 C69 41.8 69.5 39.2 69.5 37.5 C64.5 35.6 61 31.2 61 26 C61 18.8 66.8 13 74 13 Z" fill="url(#bubble)"/>
+      <circle cx="74.5" cy="26" r="2.8" fill="#133a35"/>
+      <circle cx="83.5" cy="26" r="2.8" fill="#133a35"/>
+      <circle cx="92.5" cy="26" r="2.8" fill="#133a35"/>
+    </g>
+  </g>
 </svg>

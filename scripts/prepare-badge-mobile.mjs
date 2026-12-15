@@ -13,7 +13,18 @@ const require = createRequire(import.meta.url);
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
-for (const file of ['styles.css', 'app.js', 'icon.svg']) {
+for (const file of [
+  'styles.css',
+  'app.js',
+  'icon.svg',
+  'favicon.svg',
+  'favicon.ico',
+  'apple-touch-icon.png',
+  'icon-192.png',
+  'icon-512.png',
+  'icon-512-maskable.png',
+  'manifest.webmanifest',
+]) {
   fs.copyFileSync(path.join(srcDir, file), path.join(outDir, file));
 }
 
