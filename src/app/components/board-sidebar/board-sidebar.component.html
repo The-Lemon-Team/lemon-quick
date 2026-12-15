@@ -1,60 +1,59 @@
 <aside
-  class="chat-island sidebar-shell flex h-full flex-col gap-3 p-3"
+  class="chat-island sidebar-shell flex h-full flex-col gap-2.5 p-3"
   [class.mobile-flat-panel]="mobileMode()"
-  aria-label="Список досок"
+  aria-label="Список досок и папок"
 >
-  <!-- Brand + Workstation -->
-  <header class="flex items-center justify-between gap-2 px-1">
+  <!-- Brand + Actions -->
+  <header class="flex items-center justify-between gap-2 px-0.5">
     <div class="flex min-w-0 items-center gap-2.5">
-      <div class="lemon-mascot-badge flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-xl shadow-md">
+      <div class="lemon-mascot-badge flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-lg">
         🍋
       </div>
       <div class="min-w-0">
         <h1 class="font-display truncate text-[15px] font-extrabold tracking-tight">Lemon Quick</h1>
-        <p class="chat-muted truncate text-[11px] font-medium">Доски · TimeLines</p>
+        <p class="chat-muted truncate text-[11px] font-medium">Доски · Папки</p>
       </div>
     </div>
 
     <div class="flex items-center gap-1.5">
       @if (mobileMode()) {
-        <button
-          type="button"
-          class="cartoon-icon-btn h-9 w-9 rounded-xl text-sm"
-          [title]="theme() === 'cosmic' ? 'Светлая пастель' : 'Космическая ночь'"
-          aria-label="Переключить тему"
-          (click)="toggleTheme.emit()"
-        >
-          {{ theme() === 'cosmic' ? '🌤️' : '🌌' }}
-        </button>
+        <div class="theme-switch-group inline-flex items-center rounded-xl p-0.5">
+          <button
+            type="button"
+            class="theme-switch-btn rounded-lg px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide"
+            [title]="palette() === 'atom' ? 'Lemon Atom' : 'Lemon Slate'"
+            aria-label="Переключить палитру темы"
+            (click)="togglePalette.emit()"
+          >
+            {{ palette() === 'atom' ? 'Atom' : 'Slate' }}
+          </button>
+          <button
+            type="button"
+            class="theme-switch-btn flex h-7 w-7 items-center justify-center rounded-lg text-xs"
+            [title]="themeMode() === 'dark' ? 'Светлая тема' : 'Тёмная тема'"
+            aria-label="Переключить светлый/тёмный режим"
+            (click)="toggleThemeMode.emit()"
+          >
+            {{ themeMode() === 'dark' ? '☀️' : '🌙' }}
+          </button>
+        </div>
       }
       <button
         type="button"
         class="cartoon-icon-btn rounded-xl text-sm"
         [class]="mobileMode() ? 'h-9 w-9' : 'h-8 w-8'"
-        title="Обновить список досок"
-        aria-label="Обновить список досок"
+        title="Обновить список досок и папок"
+        aria-label="Обновить список досок и папок"
         (click)="reload.emit()"
       >
-        🔄
+        ↻
       </button>
     </div>
   </header>
 
-  <!-- Workstation + Server Env row -->
-  <div class="flex flex-wrap items-center justify-between gap-1.5 px-0.5">
-    <div class="ws-pill-group inline-flex items-center rounded-full p-0.5" role="group" aria-label="Рабочая станция">
-      @for (ws of workstations(); track ws) {
-        <button
-          type="button"
-          class="ws-pill rounded-full px-2 py-0.5 text-[10px] font-bold transition"
-          [class.ws-pill--active]="workstation() === ws"
-          (click)="workstationChange.emit(ws)"
-        >
-          {{ ws }}
-        </button>
-      }
-    </div>
-
+  <!-- Server Env row -->
+  <div class="flex items-center justify-between gap-2 px-0.5">
+    <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">Сеть</span>
     <select
       class="env-select rounded-full px-2.5 py-1 text-[10px] font-bold outline-none"
       [value]="envKey()"
@@ -62,19 +61,19 @@
       (change)="onEnvSelect($event)"
     >
       @for (opt of envOptions(); track opt.key) {
-        <option [value]="opt.key">{{ opt.shortLabel }}</option>
+        <option [value]="opt.key" [selected]="opt.key === envKey()">{{ opt.shortLabel }}</option>
       }
     </select>
   </div>
 
   <!-- Search + Favorites filter -->
   <div class="flex items-center gap-1.5">
-    <label class="cartoon-search flex min-w-0 flex-1 items-center gap-1.5 rounded-2xl px-3 py-1.5">
+    <label class="cartoon-search flex min-w-0 flex-1 items-center gap-1.5 rounded-xl px-2.5 py-1.5">
       <span class="text-xs opacity-70" aria-hidden="true">🔍</span>
       <input
         type="search"
         class="w-full bg-transparent text-xs outline-none placeholder:opacity-60"
-        placeholder="Найти доску…"
+        placeholder="Найти доску или папку…"
         [value]="search()"
         (input)="onSearchInput($event)"
       />
@@ -82,7 +81,7 @@
 
     <button
       type="button"
-      class="cartoon-pill-btn shrink-0 rounded-2xl px-2.5 py-1.5 text-xs font-bold"
+      class="cartoon-pill-btn shrink-0 rounded-xl px-2.5 py-1.5 text-xs font-bold"
       [class.cartoon-pill-btn--active]="favoritesOnly()"
       [attr.aria-pressed]="favoritesOnly()"
       title="Только избранные доски"
@@ -91,6 +90,157 @@
       ★
     </button>
   </div>
+
+  <!-- Folders Strip -->
+  <section class="flex flex-col gap-1.5" aria-label="Папки досок">
+    <div class="flex items-center justify-between px-0.5">
+      <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">Папки</span>
+      <div class="flex items-center gap-1">
+        @if (selectedFolder(); as activeFolder) {
+          <button
+            type="button"
+            class="cartoon-icon-btn h-6 w-6 rounded-lg text-[10px]"
+            title="Редактировать папку"
+            aria-label="Редактировать папку"
+            (click)="openEditFolder(activeFolder)"
+          >
+            ✏️
+          </button>
+          <button
+            type="button"
+            class="cartoon-icon-btn h-6 w-6 rounded-lg text-[10px]"
+            title="Удалить папку (доски останутся)"
+            aria-label="Удалить папку"
+            (click)="onDeleteFolder(activeFolder)"
+          >
+            ✕
+          </button>
+        }
+        <button
+          type="button"
+          class="cartoon-pill-btn rounded-lg px-2 py-0.5 text-[10px] font-bold"
+          title="Создать папку для тем"
+          (click)="folderEditorOpen() ? closeFolderEditor() : openCreateFolder()"
+        >
+          ＋ Папка
+        </button>
+      </div>
+    </div>
+
+    <div class="no-scrollbar flex flex-wrap items-center gap-1" role="tablist" aria-label="Фильтр по папкам">
+      <button
+        type="button"
+        role="tab"
+        class="folder-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold"
+        [class.folder-pill--active]="selectedFolderId() === 'ALL'"
+        [attr.aria-selected]="selectedFolderId() === 'ALL'"
+        (click)="selectFolder.emit('ALL')"
+      >
+        <span>🗂️</span>
+        <span>Все</span>
+        <span class="opacity-70">{{ totalBoardsCount() }}</span>
+      </button>
+
+      @for (folder of folders(); track folder.id) {
+        <button
+          type="button"
+          role="tab"
+          class="folder-pill inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold"
+          [class.folder-pill--active]="selectedFolderId() === folder.id"
+          [attr.aria-selected]="selectedFolderId() === folder.id"
+          [title]="folder.name"
+          (click)="selectFolder.emit(folder.id)"
+        >
+          <span>{{ folder.icon }}</span>
+          <span class="max-w-[116px] truncate">{{ folder.name }}</span>
+          <span class="opacity-70">{{ folderCount(folder.id) }}</span>
+        </button>
+      }
+
+      @if (folders().length > 0 && uncategorizedCount() > 0) {
+        <button
+          type="button"
+          role="tab"
+          class="folder-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold"
+          [class.folder-pill--active]="selectedFolderId() === '__none__'"
+          [attr.aria-selected]="selectedFolderId() === '__none__'"
+          (click)="selectFolder.emit('__none__')"
+        >
+          <span>📂</span>
+          <span>Без папки</span>
+          <span class="opacity-70">{{ uncategorizedCount() }}</span>
+        </button>
+      }
+    </div>
+
+    <!-- Inline Folder Creator / Editor -->
+    @if (folderEditorOpen()) {
+      <div class="folder-editor-card space-y-2 rounded-xl p-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold">
+            {{ editingFolderId() ? 'Изменить папку' : 'Новая папка' }}
+          </span>
+          <button
+            type="button"
+            class="chat-muted text-xs hover:opacity-100"
+            aria-label="Закрыть редактор папки"
+            (click)="closeFolderEditor()"
+          >
+            ✕
+          </button>
+        </div>
+
+        <input
+          type="text"
+          class="cartoon-search w-full rounded-lg px-2.5 py-1.5 text-xs outline-none"
+          placeholder="Тема: Проекты, Дизайн, Личное…"
+          [value]="folderDraftName()"
+          (input)="onFolderNameInput($event)"
+          (keydown.enter)="submitFolder()"
+          maxlength="80"
+        />
+
+        <div class="flex flex-wrap items-center gap-1">
+          @for (icon of folderIconPresets; track icon) {
+            <button
+              type="button"
+              class="cartoon-icon-btn h-6 w-6 rounded-md text-xs"
+              [class.cartoon-pill-btn--active]="folderDraftIcon() === icon"
+              (click)="folderDraftIcon.set(icon)"
+            >
+              {{ icon }}
+            </button>
+          }
+        </div>
+
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1">
+            @for (color of folderColorPresets; track color) {
+              <button
+                type="button"
+                class="h-4 w-4 rounded-full border-2 transition"
+                [style.background]="color"
+                [class.scale-110]="folderDraftColor() === color"
+                [class.border-current]="folderDraftColor() === color"
+                [class.border-transparent]="folderDraftColor() !== color"
+                [attr.aria-label]="'Цвет ' + color"
+                (click)="folderDraftColor.set(color)"
+              ></button>
+            }
+          </div>
+
+          <button
+            type="button"
+            class="cartoon-pill-btn cartoon-pill-btn--active rounded-lg px-2.5 py-1 text-[11px] font-bold disabled:opacity-45"
+            [disabled]="savingFolder() || !folderDraftName().trim()"
+            (click)="submitFolder()"
+          >
+            {{ savingFolder() ? '…' : 'Сохранить' }}
+          </button>
+        </div>
+      </div>
+    }
+  </section>
 
   <!-- Boards List -->
   <div class="scroll-thin min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5" role="listbox" aria-label="Доски">
@@ -103,58 +253,101 @@
       </div>
     } @else {
       @for (board of boards(); track board.slug) {
-        <div
-          role="option"
-          tabindex="0"
-          class="board-row group flex cursor-pointer items-center gap-2.5 rounded-2xl p-2 transition"
-          [class.board-row--active]="activeSlug() === board.slug"
-          [attr.aria-selected]="activeSlug() === board.slug"
-          (click)="selectBoard.emit(board.slug)"
-          (keydown.enter)="selectBoard.emit(board.slug)"
-          (keydown.space)="$event.preventDefault(); selectBoard.emit(board.slug)"
-        >
+        <div class="space-y-1">
           <div
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-lg shadow-sm"
-            [style.background]="boardAccent(board) + '28'"
-            [style.border]="'1.5px solid ' + boardAccent(board) + '66'"
+            role="option"
+            tabindex="0"
+            class="board-row group flex cursor-pointer items-center gap-2.5 rounded-xl p-2 transition"
+            [class.board-row--active]="activeSlug() === board.slug"
+            [attr.aria-selected]="activeSlug() === board.slug"
+            (click)="selectBoard.emit(board.slug)"
+            (keydown.enter)="selectBoard.emit(board.slug)"
+            (keydown.space)="$event.preventDefault(); selectBoard.emit(board.slug)"
           >
-            {{ boardIcon(board) }}
-          </div>
-
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1">
-              <span class="truncate text-[13px] font-bold leading-tight">{{ board.title }}</span>
-              @if (board.privacy === 'PRIVATE') {
-                <span class="text-[10px]" title="Приватная доска">🔒</span>
-              }
-            </div>
-            <div class="mt-0.5 flex items-center gap-1.5 text-[10px]">
-              <span class="chat-muted font-semibold">{{ boardModeLabel(board) }}</span>
-              @if (board.seasonsEnabled) {
-                <span class="rounded-full bg-amber-400/20 px-1.5 py-0.2 text-[9px] font-bold text-amber-300">
-                  Seasons
-                </span>
-              }
-            </div>
-          </div>
-
-          <div class="flex shrink-0 flex-col items-end gap-1">
-            <span class="board-count-badge rounded-full px-2 py-0.5 text-[10px] font-extrabold">
-              {{ board.notesCount }}
-            </span>
-            <button
-              type="button"
-              class="text-xs leading-none transition"
-              [class.opacity-100]="board.isFavorite"
-              [class.text-amber-400]="board.isFavorite"
-              [class.opacity-25]="!board.isFavorite"
-              [class.group-hover:opacity-75]="!board.isFavorite"
-              [title]="board.isFavorite ? 'Убрать из избранного' : 'В избранное'"
-              (click)="onFavoriteClick($event, board)"
+            <div
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base"
+              [style.background]="boardAccent(board) + '22'"
+              [style.border]="'1px solid ' + boardAccent(board) + '55'"
             >
-              ★
-            </button>
+              {{ boardIcon(board) }}
+            </div>
+
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1">
+                <span class="truncate text-[13px] font-bold leading-tight">{{ board.title }}</span>
+                @if (board.privacy === 'PRIVATE') {
+                  <span class="text-[10px]" title="Приватная доска">🔒</span>
+                }
+              </div>
+              <div class="mt-0.5 flex flex-wrap items-center gap-1 text-[10px]">
+                <span class="chat-muted font-semibold">{{ boardModeLabel(board) }}</span>
+                @if (board.folderName && selectedFolderId() === 'ALL') {
+                  <span class="board-folder-chip max-w-[110px] truncate rounded-full px-1.5 py-0.2 text-[9px] font-bold">
+                    {{ board.folderIcon || '📁' }} {{ board.folderName }}
+                  </span>
+                }
+              </div>
+            </div>
+
+            <div class="flex shrink-0 flex-col items-end gap-1">
+              <span class="board-count-badge rounded-full px-2 py-0.5 text-[10px] font-extrabold">
+                {{ board.notesCount }}
+              </span>
+              <div class="flex items-center gap-1">
+                @if (folders().length > 0) {
+                  <button
+                    type="button"
+                    class="text-[11px] leading-none transition"
+                    [class.opacity-100]="assigningBoardSlug() === board.slug"
+                    [class.opacity-45]="assigningBoardSlug() !== board.slug"
+                    [class.group-hover:opacity-90]="assigningBoardSlug() !== board.slug"
+                    title="Переместить доску в папку"
+                    aria-label="Переместить доску в папку"
+                    (click)="toggleAssignPicker($event, board.slug)"
+                  >
+                    📁
+                  </button>
+                }
+                <button
+                  type="button"
+                  class="text-xs leading-none transition"
+                  [class.opacity-100]="board.isFavorite"
+                  [class.text-amber-400]="board.isFavorite"
+                  [class.opacity-30]="!board.isFavorite"
+                  [class.group-hover:opacity-80]="!board.isFavorite"
+                  [title]="board.isFavorite ? 'Убрать из избранного' : 'В избранное'"
+                  (click)="onFavoriteClick($event, board)"
+                >
+                  ★
+                </button>
+              </div>
+            </div>
           </div>
+
+          <!-- Inline 1-tap Folder Picker for this Board -->
+          @if (assigningBoardSlug() === board.slug && folders().length > 0) {
+            <div class="folder-editor-card flex flex-wrap items-center gap-1 rounded-xl px-2 py-1.5">
+              <span class="chat-muted mr-0.5 text-[9.5px] font-bold">В папку:</span>
+              <button
+                type="button"
+                class="folder-pill rounded-full px-2 py-0.5 text-[10px] font-bold"
+                [class.folder-pill--active]="!board.folderId"
+                (click)="pickBoardFolder($event, board, null)"
+              >
+                📂 Без папки
+              </button>
+              @for (folder of folders(); track folder.id) {
+                <button
+                  type="button"
+                  class="folder-pill rounded-full px-2 py-0.5 text-[10px] font-bold"
+                  [class.folder-pill--active]="board.folderId === folder.id"
+                  (click)="pickBoardFolder($event, board, folder.id)"
+                >
+                  {{ folder.icon }} {{ folder.name }}
+                </button>
+              }
+            </div>
+          }
         </div>
       }
     }

@@ -1,8 +1,18 @@
-import { Injectable, effect, signal } from '@angular/core';
-
-export type ChatThemeKind = 'cosmic' | 'pastel';
-
-const THEME_KEY = 'lemon_timelines_chat_theme';
+import { DOCUMENT } from '@angular/common';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import {
+  LEMON_THEME_LIST,
+  ThemeMode,
+  ThemePaletteDefinition,
+  ThemePaletteId,
+  ThemeState,
+  ThemeVariantTokens,
+  applyThemeToDocument,
+  getThemeDefinition,
+  getThemeTokens,
+  loadThemeState,
+  saveThemeState,
+} from '@lemon/themes';
 
 interface TauriGlobal {
   core?: {
@@ -12,47 +22,65 @@ interface TauriGlobal {
 
 @Injectable({ providedIn: 'root' })
 export class ThemeModeService {
-  readonly theme = signal<ChatThemeKind>(this.restoreTheme());
+  private readonly document = inject(DOCUMENT);
+
+  private readonly state = signal<ThemeState>(
+    loadThemeState({
+      defaultPalette: 'atom',
+      defaultMode: 'dark',
+    }),
+  );
+
+  readonly palette = computed<ThemePaletteId>(() => this.state().palette);
+  readonly mode = computed<ThemeMode>(() => this.state().mode);
+  readonly isDark = computed<boolean>(() => this.state().mode === 'dark');
+  readonly paletteDefinition = computed<ThemePaletteDefinition>(() =>
+    getThemeDefinition(this.state().palette),
+  );
+  readonly tokens = computed<ThemeVariantTokens>(() =>
+    getThemeTokens(this.state().palette, this.state().mode),
+  );
+  readonly availablePalettes = LEMON_THEME_LIST;
+
   readonly compact = signal(false);
-  readonly tubeOpen = signal(true);
   readonly alwaysOnTop = signal(false);
 
   constructor() {
     effect(() => {
-      const current = this.theme();
+      const current = this.state();
       if (typeof document !== 'undefined') {
-        document.documentElement.setAttribute('data-chat-theme', current);
+        applyThemeToDocument(current, this.document);
       }
-      try {
-        localStorage.setItem(THEME_KEY, current);
-      } catch {
-        // ignore storage errors
-      }
+      saveThemeState(current);
     });
   }
 
-  toggleTheme(): void {
-    this.theme.update((t) => (t === 'cosmic' ? 'pastel' : 'cosmic'));
+  setPalette(palette: ThemePaletteId): void {
+    this.state.update((prev) => ({ ...prev, palette }));
+  }
+
+  togglePalette(): void {
+    this.state.update((prev) => ({
+      ...prev,
+      palette: prev.palette === 'atom' ? 'slate' : 'atom',
+    }));
+  }
+
+  setMode(mode: ThemeMode): void {
+    this.state.update((prev) => ({ ...prev, mode }));
+  }
+
+  toggleMode(): void {
+    this.state.update((prev) => ({
+      ...prev,
+      mode: prev.mode === 'dark' ? 'light' : 'dark',
+    }));
   }
 
   toggleCompact(): void {
     const next = !this.compact();
     this.compact.set(next);
-    void this.invokeTauri('set_compact_mode', {
-      compact: next,
-      withTube: this.tubeOpen(),
-    });
-  }
-
-  toggleTube(): void {
-    const next = !this.tubeOpen();
-    this.tubeOpen.set(next);
-    if (this.compact()) {
-      void this.invokeTauri('set_compact_mode', {
-        compact: true,
-        withTube: next,
-      });
-    }
+    void this.invokeTauri('set_compact_mode', { compact: next });
   }
 
   toggleAlwaysOnTop(): void {
@@ -70,15 +98,5 @@ export class ThemeModeService {
     } catch {
       // safe no-op outside Tauri or if command fails
     }
-  }
-
-  private restoreTheme(): ChatThemeKind {
-    try {
-      const raw = localStorage.getItem(THEME_KEY);
-      if (raw === 'pastel' || raw === 'cosmic') return raw;
-    } catch {
-      // ignore
-    }
-    return 'cosmic';
   }
 }

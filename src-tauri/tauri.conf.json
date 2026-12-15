@@ -13,9 +13,9 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Lemon Chat · Доски и Космическая труба",
-        "width": 1240,
-        "height": 780,
+        "title": "Lemon Quick · Доски и Чат",
+        "width": 1060,
+        "height": 760,
         "minWidth": 380,
         "minHeight": 540,
         "resizable": true,

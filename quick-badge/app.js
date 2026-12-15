@@ -109,6 +109,7 @@ const state = {
   workstation: loadLS('qb_ws', 'ПК-1'),
   view: isMobileBundle && !initialSlug ? 'home' : 'chat',
   boardFilter: 'all',
+  folderFilter: loadLS('qb_folder', 'all'),
   activeSlug: initialSlug,
   selectedActorId: loadLS('qb_actor', 'actor-ginny'),
   filter: 'all',
@@ -117,6 +118,7 @@ const state = {
   todoMode: false,
   alwaysOnTop: Boolean(nativeLinuxShell?.initialAlwaysOnTop),
   boards: [],
+  folders: [],
   actors: [],
   notes: [],
   renderedSig: '',
@@ -148,6 +150,7 @@ const el = {
   envPickerBtn: $('envPickerBtn'),
   envLabel: $('envLabel'),
   envMenu: $('envMenu'),
+  homeFolderPills: $('homeFolderPills'),
   homeFilterPills: $('homeFilterPills'),
   homeBoardsList: $('homeBoardsList'),
   wsBtn: $('wsBtn'),
@@ -725,11 +728,67 @@ function boardAccentHex(board) {
   }
 }
 
+function renderHomeFolders() {
+  if (!el.homeFolderPills) return;
+  const folders = Array.isArray(state.folders) ? state.folders : [];
+  if (!folders.length) {
+    el.homeFolderPills.classList.add('hidden');
+    el.homeFolderPills.innerHTML = '';
+    return;
+  }
+
+  el.homeFolderPills.classList.remove('hidden');
+  el.homeFolderPills.innerHTML = '';
+
+  const counts = new Map();
+  let uncategorized = 0;
+  for (const b of state.boards) {
+    if (b.folderId) {
+      counts.set(b.folderId, (counts.get(b.folderId) || 0) + 1);
+    } else {
+      uncategorized += 1;
+    }
+  }
+
+  const pills = [
+    { id: 'all', label: `🗂️ Все (${state.boards.length})` },
+    ...folders.map((f) => ({
+      id: f.id,
+      label: `${f.icon || '📁'} ${f.name} (${counts.get(f.id) || 0})`,
+    })),
+  ];
+  if (uncategorized > 0) {
+    pills.push({ id: '__none__', label: `📂 Без папки (${uncategorized})` });
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const item of pills) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `f-pill${state.folderFilter === item.id ? ' is-active' : ''}`;
+    btn.textContent = item.label;
+    btn.addEventListener('click', () => {
+      state.folderFilter = item.id;
+      saveLS('qb_folder', item.id);
+      tapHaptic('LIGHT');
+      renderHomeFolders();
+      renderHomeBoards();
+    });
+    frag.appendChild(btn);
+  }
+  el.homeFolderPills.appendChild(frag);
+}
+
 function renderHomeBoards() {
   const q = el.homeSearchInput.value.trim().toLowerCase();
   const modeFilter = state.boardFilter;
+  const folderFilter = state.folderFilter || 'all';
 
   const filtered = state.boards.filter((b) => {
+    if (folderFilter === '__none__' && b.folderId) return false;
+    if (folderFilter !== 'all' && folderFilter !== '__none__' && b.folderId !== folderFilter) {
+      return false;
+    }
     if (modeFilter === 'favorite' && !b.isFavorite) return false;
     if (modeFilter === 'PRIVATE' && b.privacy !== 'PRIVATE') return false;
     if (
@@ -742,7 +801,8 @@ function renderHomeBoards() {
     return (
       (b.title || '').toLowerCase().includes(q) ||
       (b.slug || '').toLowerCase().includes(q) ||
-      (b.description || '').toLowerCase().includes(q)
+      (b.description || '').toLowerCase().includes(q) ||
+      (b.folderName || '').toLowerCase().includes(q)
     );
   });
 
@@ -799,6 +859,12 @@ function renderHomeBoards() {
     mode.className = 'home-board-mode';
     mode.textContent = boardModeLabel(b);
     meta.appendChild(mode);
+    if (b.folderName) {
+      const fld = document.createElement('span');
+      fld.className = 'home-board-seasons';
+      fld.textContent = `${b.folderIcon || '📁'} ${b.folderName}`;
+      meta.appendChild(fld);
+    }
     if (b.seasonsEnabled) {
       const seasons = document.createElement('span');
       seasons.className = 'home-board-seasons';
@@ -1251,8 +1317,9 @@ function hydrateFromLocalSnapshot() {
 async function loadAll() {
   if (!state.boards.length) el.statusDot.textContent = '…';
   try {
-    const [boards, actors, heroAvatars] = await Promise.all([
+    const [boards, folders, actors, heroAvatars] = await Promise.all([
       apiFetch('/boards?includeArchived=false'),
+      apiFetch('/board-folders').catch(() => []),
       apiFetch('/actors').catch(() => []),
       loadHeroAvatarMap(),
     ]);
@@ -1262,6 +1329,15 @@ async function loadAll() {
     );
 
     state.boards = sortBoards(boards);
+    state.folders = Array.isArray(folders) ? folders : [];
+    if (
+      state.folderFilter !== 'all' &&
+      state.folderFilter !== '__none__' &&
+      !state.folders.some((f) => f.id === state.folderFilter)
+    ) {
+      state.folderFilter = 'all';
+    }
+    renderHomeFolders();
     const enrichedActors = actors.map((actor) => {
       const enriched =
         heroById.get(actor.id) ||

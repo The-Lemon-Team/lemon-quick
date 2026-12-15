@@ -39,12 +39,17 @@
                 {{ board.title }}
               </h2>
               @if (!mobileMode()) {
+                @if (board.folderName) {
+                  <span class="board-folder-chip rounded-full px-2 py-0.5 text-[10px] font-bold">
+                    {{ board.folderIcon || '📁' }} {{ board.folderName }}
+                  </span>
+                }
                 @if (board.privacy === 'PRIVATE') {
-                  <span class="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                  <span class="privacy-badge--private rounded-full px-2 py-0.5 text-[10px] font-bold">
                     🔒 Приватная
                   </span>
                 } @else {
-                  <span class="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                  <span class="privacy-badge--public rounded-full px-2 py-0.5 text-[10px] font-bold">
                     ● Публичная
                   </span>
                 }
@@ -88,15 +93,28 @@
         📌 {{ pinnedCount() }}
       </button>
 
-      <button
-        type="button"
-        class="cartoon-icon-btn rounded-xl text-xs"
-        [class]="mobileMode() ? 'h-8 w-8' : 'h-7 w-7'"
-        [title]="theme() === 'cosmic' ? 'Светлая пастель' : 'Космическая ночь'"
-        (click)="toggleTheme.emit()"
-      >
-        {{ theme() === 'cosmic' ? '🌤️' : '🌌' }}
-      </button>
+      <!-- @lemon/themes Palette + Mode Switch -->
+      <div class="theme-switch-group inline-flex items-center rounded-xl p-0.5">
+        <button
+          type="button"
+          class="theme-switch-btn rounded-lg px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide"
+          [title]="palette() === 'atom' ? 'Палитра: Lemon Atom (нажмите для Slate)' : 'Палитра: Lemon Slate (нажмите для Atom)'"
+          aria-label="Переключить палитру темы"
+          (click)="togglePalette.emit()"
+        >
+          {{ palette() === 'atom' ? 'Atom' : 'Slate' }}
+        </button>
+        <button
+          type="button"
+          class="theme-switch-btn flex items-center justify-center rounded-lg text-xs"
+          [class]="mobileMode() ? 'h-7 w-7' : 'h-6 w-6'"
+          [title]="themeMode() === 'dark' ? 'Переключить на светлую тему' : 'Переключить на тёмную тему'"
+          aria-label="Переключить светлый/тёмный режим"
+          (click)="toggleThemeMode.emit()"
+        >
+          {{ themeMode() === 'dark' ? '☀️' : '🌙' }}
+        </button>
+      </div>
 
       @if (!mobileMode()) {
         <button
@@ -106,7 +124,7 @@
           title="Переключить компактный режим (Compact View)"
           (click)="toggleCompact.emit()"
         >
-          {{ compact() ? '⤢ Полный' : '⤡ Compact' }}
+          {{ compact() ? '⤢ 2 кол.' : '⤡ Compact' }}
         </button>
 
         <button
@@ -129,16 +147,6 @@
           ↻
         </button>
       }
-
-      <button
-        type="button"
-        class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
-        [class.cartoon-pill-btn--active]="!mobileMode() && tubeOpen()"
-        title="Показать / скрыть Космическую трубу NATS"
-        (click)="toggleTube.emit()"
-      >
-        🚀
-      </button>
     </div>
   </header>
 
@@ -171,7 +179,7 @@
       @if (activeTag(); as tag) {
         <button
           type="button"
-          class="inline-flex shrink-0 items-center gap-1 rounded-full bg-violet-500/25 px-2.5 py-0.5 text-[11px] font-bold text-violet-200"
+          class="active-tag-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
           (click)="clearTag.emit()"
         >
           #{{ tag }} <span aria-hidden="true">×</span>
@@ -181,31 +189,247 @@
   }
 
   <!-- Feed -->
-  <div #feedScroller class="scroll-thin chat-feed-vars min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
-    <lemon-chat-feed
-      [messages]="messages()"
-      [density]="compact() || mobileMode() ? 'compact' : 'comfortable'"
-      [loading]="loading()"
-      [showReply]="false"
-      emptyIcon="🪐"
-      emptyTitle="Пока тихо на этой доске"
-      emptyHint="Напишите первое сообщение от любого персонажа внизу"
-      (pin)="pinMessage.emit($event)"
-      (tagClick)="tagClick.emit($event)"
-    />
+  <div #feedScroller class="scroll-thin chat-feed-surface chat-feed-vars min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+    @if (loading() && !quickNotes().length) {
+      <div class="chat-muted py-6 text-center text-xs font-semibold">Загружаем сообщения…</div>
+    } @else if (!quickNotes().length) {
+      <div class="flex flex-col items-center justify-center py-12 text-center">
+        <span class="text-3xl">🪐</span>
+        <p class="mt-2 text-sm font-extrabold">Пока тихо на этой доске</p>
+        <p class="chat-muted mt-1 text-xs">Напишите первое сообщение от любого персонажа внизу</p>
+      </div>
+    } @else {
+      <div class="flex flex-col gap-2">
+        @for (note of quickNotes(); track note.id) {
+          <article
+            class="quick-note-card rounded-2xl px-3 py-2.5 transition"
+            [class.quick-note-card--pinned]="note.pinned"
+            [class.quick-note-card--todo]="note.style === 'TODO' || note.todoItems.length > 0"
+          >
+            <!-- Note Header -->
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex min-w-0 items-center gap-2">
+                <lemon-actor-avatar
+                  [avatar]="note.actorAvatar"
+                  [imageUrl]="note.actorImageUrl"
+                  [displayName]="note.actorName"
+                  containerClass="w-7 h-7 rounded-full overflow-hidden shrink-0"
+                />
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="truncate text-xs font-extrabold">{{ note.actorName }}</span>
+                    @if (note.meta) {
+                      <span class="quick-meta-pill rounded-full px-1.5 py-0.5 text-[10px] font-bold">
+                        {{ note.meta }}
+                      </span>
+                    }
+                    @if (note.style === 'TODO' || note.todoItems.length > 0) {
+                      <span class="quick-todo-badge rounded-full px-1.5 py-0.5 text-[10px] font-extrabold">
+                        ☑️ TODO
+                        @if (note.todoItems.length > 0) {
+                          · {{ note.todoCompletedCount }}/{{ note.todoItems.length }}
+                        }
+                      </span>
+                    }
+                  </div>
+                  <div class="chat-muted text-[10px]">
+                    {{ formatNoteTime(note.createdAt) }}
+                    @if (note.badge) {
+                      · {{ note.badge }}
+                    }
+                  </div>
+                </div>
+              </div>
+
+              <!-- Card Actions: Edit & Pin -->
+              <div class="flex shrink-0 items-center gap-1">
+                @if (note.editable && editingNoteId() !== note.id) {
+                  <button
+                    type="button"
+                    class="quick-card-action h-7 w-7 rounded-lg text-xs"
+                    title="Редактировать сообщение"
+                    aria-label="Редактировать сообщение"
+                    (click)="startEdit(note)"
+                  >
+                    ✏️
+                  </button>
+                }
+                <button
+                  type="button"
+                  class="quick-card-action h-7 w-7 rounded-lg text-xs"
+                  [class.quick-card-action--active]="note.pinned"
+                  [title]="note.pinned ? 'Открепить' : 'Закрепить'"
+                  [attr.aria-label]="note.pinned ? 'Открепить' : 'Закрепить'"
+                  (click)="pinNoteById.emit({ noteId: note.id, pinned: note.pinned })"
+                >
+                  📌
+                </button>
+              </div>
+            </div>
+
+            <!-- Inline Editor OR Body Content -->
+            @if (editingNoteId() === note.id) {
+              <div class="quick-inline-editor mt-2 space-y-2">
+                <textarea
+                  rows="3"
+                  class="quick-inline-textarea w-full rounded-xl px-2.5 py-2 text-xs outline-none"
+                  [value]="editDraft()"
+                  [disabled]="savingEditId() === note.id"
+                  (input)="onEditInput($event)"
+                  (keydown)="onEditKeydown($event, note.id)"
+                ></textarea>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="chat-muted text-[10px]">Ctrl+Enter — сохранить · Esc — отмена</span>
+                  <div class="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                      [disabled]="savingEditId() === note.id"
+                      (click)="cancelEdit()"
+                    >
+                      Отмена
+                    </button>
+                    <button
+                      type="button"
+                      class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-3 py-1 text-[11px] font-bold"
+                      [disabled]="savingEditId() === note.id || !editDraft().trim()"
+                      (click)="commitEdit(note.id)"
+                    >
+                      {{ savingEditId() === note.id ? '…' : 'Сохранить' }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            } @else {
+              @if (note.content) {
+                <p class="mt-2 whitespace-pre-wrap break-words text-[13px] leading-relaxed">
+                  {{ note.content }}
+                </p>
+              }
+
+              <!-- Interactive TODO Checklist -->
+              @if (note.todoItems.length > 0) {
+                <div class="mt-2 space-y-1.5">
+                  @for (todo of note.todoItems; track todo.id) {
+                    <button
+                      type="button"
+                      class="quick-todo-item flex w-full items-start gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition"
+                      [class.quick-todo-item--done]="todo.completed"
+                      (click)="toggleTodoItem.emit({ noteId: note.id, todoId: todo.id })"
+                    >
+                      <span class="mt-0.5 shrink-0 text-sm leading-none">
+                        {{ todo.completed ? '☑️' : '⬜' }}
+                      </span>
+                      <span
+                        class="min-w-0 flex-1 break-words leading-snug"
+                        [class.line-through]="todo.completed"
+                        [class.opacity-65]="todo.completed"
+                      >
+                        {{ todo.title }}
+                      </span>
+                    </button>
+                  }
+                </div>
+              }
+            }
+
+            <!-- Attached Link -->
+            @if (note.linkUrl) {
+              <a
+                [href]="note.linkUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="quick-link-pill mt-2 inline-flex max-w-full items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                (click)="openExternal(note.linkUrl, $event)"
+              >
+                <span>🔗</span>
+                <span class="truncate">{{ note.linkTitle || note.linkUrl }}</span>
+              </a>
+            }
+
+            <!-- Media Thumbnails (Tap -> Lightbox) -->
+            @if (note.media.length > 0) {
+              <div class="mt-2 flex flex-wrap gap-2">
+                @for (m of note.media; track m.id) {
+                  @if (m.kind === 'IMAGE') {
+                    <button
+                      type="button"
+                      class="quick-media-thumb group relative overflow-hidden rounded-xl"
+                      [title]="m.caption || m.filename || 'Открыть изображение'"
+                      (click)="openLightbox(m.fullUrl, m.caption || m.filename)"
+                    >
+                      <img
+                        [src]="m.thumbUrl"
+                        [alt]="m.caption || 'Вложение'"
+                        loading="lazy"
+                        class="h-24 w-24 object-cover transition group-hover:scale-105"
+                      />
+                    </button>
+                  } @else {
+                    <a
+                      [href]="m.fullUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="quick-link-pill inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                      (click)="openExternal(m.fullUrl, $event)"
+                    >
+                      <span>📎</span>
+                      <span class="truncate max-w-[180px]">{{ m.filename || m.caption || 'Файл' }}</span>
+                    </a>
+                  }
+                }
+              </div>
+            }
+
+            <!-- Tags -->
+            @if (note.tags.length > 0) {
+              <div class="mt-2 flex flex-wrap gap-1">
+                @for (tag of note.tags; track tag) {
+                  <button
+                    type="button"
+                    class="quick-note-tag rounded-full px-2 py-0.5 text-[10px] font-bold transition"
+                    [class.quick-note-tag--urgent]="isUrgentTag(tag)"
+                    [class.quick-note-tag--active]="activeTag() === tag"
+                    (click)="tagClick.emit(tag)"
+                  >
+                    #{{ tag }}
+                  </button>
+                }
+              </div>
+            }
+          </article>
+        }
+      </div>
+    }
   </div>
 
   <!-- Composer Area -->
   <footer class="chat-composer-wrap chat-feed-vars px-3 pb-safe-composer pt-2">
+    <!-- Quick Tag Chips -->
+    <div class="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Быстрые теги">
+      @for (preset of quickTagPresets; track preset.tag) {
+        <button
+          type="button"
+          class="quick-tag-chip shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold transition"
+          [class.quick-tag-chip--urgent]="preset.urgent"
+          [class.quick-tag-chip--active]="isQuickTagSelected(preset.tag)"
+          (click)="toggleQuickTag.emit(preset.tag)"
+        >
+          {{ preset.icon }} {{ preset.label }}
+        </button>
+      }
+    </div>
+
     <!-- Pending Media Previews -->
     @if (pendingMedia().length) {
       <div class="no-scrollbar mb-2 flex items-center gap-2 overflow-x-auto pb-0.5">
         @for (item of pendingMedia(); track $index) {
-          <div class="media-preview-chip relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-violet-300/30">
+          <div class="media-preview-chip quick-media-thumb relative h-14 w-14 shrink-0 overflow-hidden rounded-xl">
             <img
               [src]="item.previewUrl"
               [alt]="item.filename || 'Вложение'"
-              class="h-full w-full object-cover"
+              class="h-full w-full cursor-pointer object-cover"
+              (click)="openLightbox(item.previewUrl, item.filename || 'Вложение')"
             />
             <button
               type="button"
@@ -220,7 +444,7 @@
       </div>
     }
 
-    <!-- 1-click favorite heroes row + Photo Upload button -->
+    <!-- 1-click favorite heroes row + Photo Upload + TODO Mode toggle -->
     <div class="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto">
       <label
         class="cartoon-pill-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold"
@@ -237,6 +461,16 @@
         />
         <span>{{ uploadingMedia() ? '⏳' : '📷' }}</span>
       </label>
+
+      <button
+        type="button"
+        class="cartoon-pill-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold"
+        [class.quick-todo-toggle--active]="todoMode()"
+        [title]="todoMode() ? 'Режим чек-листа (TODO) включён' : 'Создать как чек-лист (TODO)'"
+        (click)="toggleTodoMode.emit()"
+      >
+        ☑️ TODO
+      </button>
 
       @if (quickActors().length) {
         @if (!compact() && !mobileMode()) {
@@ -265,14 +499,57 @@
     <lemon-chat-composer
       [actors]="actors()"
       [actorId]="selectedActorId()"
-      [busy]="sending() || uploadingMedia()"
-      [disabled]="!activeBoard()"
-      placeholder="Написать в чат доски…"
+      [busy]="sending() || uploadingMedia() || !activeBoard()"
+      [placeholder]="todoMode() ? 'Пункты чек-листа (каждая строка — отдельный пункт)…' : 'Написать в чат доски…'"
       tagsPlaceholder="#теги через запятую"
       [hint]="mobileMode() ? '' : 'Ctrl+Enter — отправить'"
-      sendLabel="В чат"
+      [sendLabel]="todoMode() ? '☑️ В TODO' : 'В чат'"
       (send)="send.emit($event)"
       (actorChange)="actorChange.emit($event)"
     />
   </footer>
+
+  <!-- Full-Screen Image Lightbox -->
+  @if (lightboxImage(); as lb) {
+    <div
+      class="quick-lightbox fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Просмотр изображения"
+      (click)="closeLightbox()"
+    >
+      <div
+        class="flex w-full max-w-2xl items-center justify-between gap-2 pb-3 text-white"
+        (click)="$event.stopPropagation()"
+      >
+        <span class="truncate text-xs font-bold">{{ lb.caption }}</span>
+        <div class="flex shrink-0 items-center gap-2">
+          <a
+            [href]="lb.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/25"
+            (click)="openExternal(lb.url, $event)"
+          >
+            ↗ Оригинал
+          </a>
+          <button
+            type="button"
+            class="flex h-8 w-8 items-center justify-center rounded-xl bg-white/15 text-sm font-bold text-white hover:bg-white/25"
+            aria-label="Закрыть Lightbox"
+            (click)="closeLightbox()"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <img
+        [src]="lb.url"
+        [alt]="lb.caption"
+        class="max-h-[78vh] max-w-full rounded-2xl object-contain shadow-2xl"
+        (click)="$event.stopPropagation()"
+      />
+    </div>
+  }
 </section>

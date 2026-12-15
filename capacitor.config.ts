@@ -1,22 +1,25 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
+const target = (process.env.LEMON_QUICK_CAP_TARGET || 'angular').toLowerCase();
+const isBadgeTarget = target === 'badge';
+
 const config: CapacitorConfig = {
   appId: 'stack.lemon.quick',
   appName: 'Lemon Quick',
-  webDir: 'dist/quick-badge-mobile',
+  webDir: isBadgeTarget ? 'dist/quick-badge-mobile' : 'dist/timelines-chat/browser',
   server: {
     androidScheme: 'http',
     cleartext: true,
   },
   android: {
     allowMixedContent: true,
-    backgroundColor: '#faf8ff',
+    backgroundColor: isBadgeTarget ? '#faf8ff' : '#1b1d23',
   },
   plugins: {
     StatusBar: {
       overlaysWebView: false,
-      style: 'LIGHT',
-      backgroundColor: '#faf8ff',
+      style: isBadgeTarget ? 'LIGHT' : 'DARK',
+      backgroundColor: isBadgeTarget ? '#faf8ff' : '#1b1d23',
     },
     Keyboard: {
       resize: 'body',

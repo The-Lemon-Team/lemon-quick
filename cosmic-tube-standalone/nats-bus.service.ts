@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+﻿import { HttpClient } from '@angular/common/http';
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
@@ -7,13 +7,13 @@ import {
   ProjectedCosmicChip,
   StackBusEnvelope,
   StackBusStatus,
-} from './chat-types';
+} from './cosmic-tube.types';
 import {
   COSMIC_PAST_MS,
   envelopeToCosmicEvent,
   projectCosmicChips,
 } from './cosmic-tube.utils';
-import { EnvironmentService } from './environment.service';
+import { EnvironmentService } from '../src/app/core/environment.service';
 
 @Injectable({ providedIn: 'root' })
 export class NatsBusService implements OnDestroy {
@@ -111,8 +111,8 @@ export class NatsBusService implements OnDestroy {
         topic: 'lemon.lemon-tasks.tasks.task_updated',
         projectSlug: 'lemon-tasks',
         domainKind: 'tasks',
-        title: 'GEN-9: Прототип чата запущен',
-        subtitle: 'lemon-tasks · updated',
+        title: 'GEN-9: РџСЂРѕС‚РѕС‚РёРї С‡Р°С‚Р° Р·Р°РїСѓС‰РµРЅ',
+        subtitle: 'lemon-tasks В· updated',
         scheduled: false,
         noisy: false,
         badgeText: 'GEN-9',
@@ -121,8 +121,8 @@ export class NatsBusService implements OnDestroy {
         topic: 'lemon.lemon-economy.bounty.reward',
         projectSlug: 'lemon-economy',
         domainKind: 'economy',
-        title: '+2200 AP · timelines-chat',
-        subtitle: 'lemon-economy · bounty',
+        title: '+2200 AP В· timelines-chat',
+        subtitle: 'lemon-economy В· bounty',
         scheduled: false,
         noisy: false,
       },
@@ -130,8 +130,8 @@ export class NatsBusService implements OnDestroy {
         topic: 'lemon.lemon-ai-service.ai.job_completed',
         projectSlug: 'lemon-ai-service',
         domainKind: 'ai',
-        title: 'Алиса проверила палитру чипсов',
-        subtitle: 'lemon-ai · completed',
+        title: 'РђР»РёСЃР° РїСЂРѕРІРµСЂРёР»Р° РїР°Р»РёС‚СЂСѓ С‡РёРїСЃРѕРІ',
+        subtitle: 'lemon-ai В· completed',
         scheduled: false,
         noisy: false,
       },
@@ -139,8 +139,8 @@ export class NatsBusService implements OnDestroy {
         topic: 'lemon.media-hub.media.ready',
         projectSlug: 'media-hub',
         domainKind: 'media',
-        title: 'Новая карточка героя готова',
-        subtitle: 'media-hub · ready',
+        title: 'РќРѕРІР°СЏ РєР°СЂС‚РѕС‡РєР° РіРµСЂРѕСЏ РіРѕС‚РѕРІР°',
+        subtitle: 'media-hub В· ready',
         scheduled: false,
         noisy: false,
       },
@@ -229,8 +229,8 @@ export class NatsBusService implements OnDestroy {
         topic: 'lemon.lemon-seasons.scheduler.sync',
         projectSlug: 'lemon-seasons',
         domainKind: 'scheduler',
-        title: 'Синк лент Seasons · по расписанию',
-        subtitle: 'scheduler · вероятное событие',
+        title: 'РЎРёРЅРє Р»РµРЅС‚ Seasons В· РїРѕ СЂР°СЃРїРёСЃР°РЅРёСЋ',
+        subtitle: 'scheduler В· РІРµСЂРѕСЏС‚РЅРѕРµ СЃРѕР±С‹С‚РёРµ',
         timestampMs: now + 32 * 60 * 1000,
         scheduled: true,
         noisy: false,
@@ -240,8 +240,8 @@ export class NatsBusService implements OnDestroy {
         topic: 'lemon.lemon-boards.scheduler.daily_brief',
         projectSlug: 'lemon-boards',
         domainKind: 'scheduler',
-        title: 'Дайджест DNA Дня',
-        subtitle: 'scheduler · вероятное событие',
+        title: 'Р”Р°Р№РґР¶РµСЃС‚ DNA Р”РЅСЏ',
+        subtitle: 'scheduler В· РІРµСЂРѕСЏС‚РЅРѕРµ СЃРѕР±С‹С‚РёРµ',
         timestampMs: now + 88 * 60 * 1000,
         scheduled: true,
         noisy: false,
@@ -249,3 +249,4 @@ export class NatsBusService implements OnDestroy {
     ];
   }
 }
+

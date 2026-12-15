@@ -3,10 +3,14 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
   BoardActor,
+  BoardFolderView,
   BoardNoteMedia,
   BoardNoteView,
   BoardView,
+  CreateBoardFolderInput,
   CreateNoteInput,
+  UpdateBoardFolderInput,
+  UpdateNoteInput,
 } from '@lemon/boards-sdk';
 import { EnvironmentService } from './environment.service';
 
@@ -42,12 +46,38 @@ export class BoardsChatApiService {
     });
   }
 
+  setBoardFolder(slug: string, folderId: string | null): Promise<BoardView> {
+    return this.request<BoardView>('PATCH', `/boards/${encodeURIComponent(slug)}/folder`, {
+      folderId,
+    });
+  }
+
+  listFolders(): Promise<BoardFolderView[]> {
+    return this.request<BoardFolderView[]>('GET', '/board-folders');
+  }
+
+  createFolder(input: CreateBoardFolderInput): Promise<BoardFolderView> {
+    return this.request<BoardFolderView>('POST', '/board-folders', input);
+  }
+
+  updateFolder(id: string, input: UpdateBoardFolderInput): Promise<BoardFolderView> {
+    return this.request<BoardFolderView>('PATCH', `/board-folders/${encodeURIComponent(id)}`, input);
+  }
+
+  deleteFolder(id: string): Promise<{ deleted: boolean }> {
+    return this.request<{ deleted: boolean }>('DELETE', `/board-folders/${encodeURIComponent(id)}`);
+  }
+
   listNotes(slug: string, _limit?: number): Promise<BoardNoteView[]> {
     return this.request<BoardNoteView[]>('GET', `/boards/${encodeURIComponent(slug)}/notes`);
   }
 
   createNote(slug: string, input: CreateNoteInput): Promise<BoardNoteView> {
     return this.request<BoardNoteView>('POST', `/boards/${encodeURIComponent(slug)}/notes`, input);
+  }
+
+  updateNote(noteId: string, input: UpdateNoteInput): Promise<BoardNoteView> {
+    return this.request<BoardNoteView>('PATCH', `/notes/${encodeURIComponent(noteId)}`, input);
   }
 
   pinNote(noteId: string, pinned?: boolean): Promise<BoardNoteView> {
@@ -72,7 +102,7 @@ export class BoardsChatApiService {
   }
 
   private async request<T>(
-    method: 'GET' | 'POST' | 'PATCH',
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     path: string,
     body?: unknown,
     params?: HttpParams,
@@ -83,9 +113,11 @@ export class BoardsChatApiService {
       const obs =
         method === 'GET'
           ? this.http.get<T>(url, options)
-          : method === 'POST'
-            ? this.http.post<T>(url, body ?? {}, options)
-            : this.http.patch<T>(url, body ?? {}, options);
+          : method === 'DELETE'
+            ? this.http.delete<T>(url, options)
+            : method === 'POST'
+              ? this.http.post<T>(url, body ?? {}, options)
+              : this.http.patch<T>(url, body ?? {}, options);
       return await firstValueFrom(obs);
     } catch (err) {
       throw new Error(toApiErrorMessage(err));

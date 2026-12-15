@@ -1,9 +1,9 @@
-import {
+﻿import {
   CosmicDomainKind,
   CosmicEventItem,
   ProjectedCosmicChip,
   StackBusEnvelope,
-} from './chat-types';
+} from './cosmic-tube.types';
 
 /** Total Cosmic Tube read-only flight window: 8 hours (2h active/scheduled + 6h past drift). */
 export const COSMIC_FUTURE_MS = 2 * 60 * 60 * 1000;
@@ -18,13 +18,13 @@ export interface CosmicDomainMeta {
 }
 
 export const COSMIC_DOMAIN_META: Record<CosmicDomainKind, CosmicDomainMeta> = {
-  tasks: { kind: 'tasks', label: 'Задачи', icon: '✅', accentHex: '#34d399' },
-  economy: { kind: 'economy', label: 'Экономика', icon: '🪙', accentHex: '#facc15' },
-  boards: { kind: 'boards', label: 'Доски', icon: '💬', accentHex: '#a78bfa' },
-  media: { kind: 'media', label: 'Медиа', icon: '🎬', accentHex: '#fb7185' },
-  ai: { kind: 'ai', label: 'ИИ-агенты', icon: '✨', accentHex: '#38bdf8' },
-  scheduler: { kind: 'scheduler', label: 'План (+2ч)', icon: '⏳', accentHex: '#fb923c' },
-  core: { kind: 'core', label: 'Шина', icon: '⚡', accentHex: '#a3e635' },
+  tasks: { kind: 'tasks', label: 'Р—Р°РґР°С‡Рё', icon: 'вњ…', accentHex: '#34d399' },
+  economy: { kind: 'economy', label: 'Р­РєРѕРЅРѕРјРёРєР°', icon: 'рџЄ™', accentHex: '#facc15' },
+  boards: { kind: 'boards', label: 'Р”РѕСЃРєРё', icon: 'рџ’¬', accentHex: '#a78bfa' },
+  media: { kind: 'media', label: 'РњРµРґРёР°', icon: 'рџЋ¬', accentHex: '#fb7185' },
+  ai: { kind: 'ai', label: 'РР-Р°РіРµРЅС‚С‹', icon: 'вњЁ', accentHex: '#38bdf8' },
+  scheduler: { kind: 'scheduler', label: 'РџР»Р°РЅ (+2С‡)', icon: 'вЏі', accentHex: '#fb923c' },
+  core: { kind: 'core', label: 'РЁРёРЅР°', icon: 'вљЎ', accentHex: '#a3e635' },
 };
 
 export interface CosmicRulerTick {
@@ -46,13 +46,13 @@ export function deltaMsToTubeY(deltaMs: number): number {
 }
 
 export const COSMIC_RULER_TICKS: readonly CosmicRulerTick[] = [
-  { label: '+2ч', yPercent: deltaMsToTubeY(2 * 60 * 60 * 1000) },
-  { label: '+45м', yPercent: deltaMsToTubeY(45 * 60 * 1000) },
-  { label: 'СЕЙЧАС', yPercent: COSMIC_NOW_Y_PERCENT, isNow: true },
-  { label: '-15м', yPercent: deltaMsToTubeY(-15 * 60 * 1000) },
-  { label: '-1ч', yPercent: deltaMsToTubeY(-60 * 60 * 1000) },
-  { label: '-3ч', yPercent: deltaMsToTubeY(-3 * 60 * 60 * 1000) },
-  { label: '-6ч', yPercent: deltaMsToTubeY(-6 * 60 * 60 * 1000) },
+  { label: '+2С‡', yPercent: deltaMsToTubeY(2 * 60 * 60 * 1000) },
+  { label: '+45Рј', yPercent: deltaMsToTubeY(45 * 60 * 1000) },
+  { label: 'РЎР•Р™Р§РђРЎ', yPercent: COSMIC_NOW_Y_PERCENT, isNow: true },
+  { label: '-15Рј', yPercent: deltaMsToTubeY(-15 * 60 * 1000) },
+  { label: '-1С‡', yPercent: deltaMsToTubeY(-60 * 60 * 1000) },
+  { label: '-3С‡', yPercent: deltaMsToTubeY(-3 * 60 * 60 * 1000) },
+  { label: '-6С‡', yPercent: deltaMsToTubeY(-6 * 60 * 60 * 1000) },
 ];
 
 export function hashString(seed: string): number {
@@ -115,7 +115,7 @@ export function envelopeToCosmicEvent(env: StackBusEnvelope): CosmicEventItem {
   const shortEvent = env.event.split('.').slice(-1)[0]?.replace(/_/g, ' ') || env.event;
   const title = taskKey && titleFromPayload
     ? `${taskKey}: ${titleFromPayload}`
-    : titleFromPayload || `${env.projectSlug} · ${shortEvent}`;
+    : titleFromPayload || `${env.projectSlug} В· ${shortEvent}`;
 
   const timestampMs = Date.parse(env.timestamp) || Date.now();
   return {
@@ -123,8 +123,8 @@ export function envelopeToCosmicEvent(env: StackBusEnvelope): CosmicEventItem {
     topic: env.topic,
     projectSlug: env.projectSlug || env.sourceApp || 'lemon',
     domainKind,
-    title: title.length > 44 ? `${title.slice(0, 42)}…` : title,
-    subtitle: `${env.projectSlug} · ${shortEvent}`,
+    title: title.length > 44 ? `${title.slice(0, 42)}вЂ¦` : title,
+    subtitle: `${env.projectSlug} В· ${shortEvent}`,
     timestampMs,
     scheduled: timestampMs > Date.now() + 15_000,
     noisy: isNoisyBusEvent(env),
@@ -136,13 +136,13 @@ export function envelopeToCosmicEvent(env: StackBusEnvelope): CosmicEventItem {
 
 export function formatRelativeFlightTime(deltaMs: number): string {
   const absSec = Math.round(Math.abs(deltaMs) / 1000);
-  if (absSec < 45) return 'сейчас';
+  if (absSec < 45) return 'СЃРµР№С‡Р°СЃ';
   const mins = Math.round(absSec / 60);
-  if (mins < 60) return deltaMs > 0 ? `через ${mins}м` : `${mins}м назад`;
+  if (mins < 60) return deltaMs > 0 ? `С‡РµСЂРµР· ${mins}Рј` : `${mins}Рј РЅР°Р·Р°Рґ`;
   const hrs = Math.floor(mins / 60);
   const rem = mins % 60;
-  const body = rem > 0 ? `${hrs}ч ${rem}м` : `${hrs}ч`;
-  return deltaMs > 0 ? `через ${body}` : `${body} назад`;
+  const body = rem > 0 ? `${hrs}С‡ ${rem}Рј` : `${hrs}С‡`;
+  return deltaMs > 0 ? `С‡РµСЂРµР· ${body}` : `${body} РЅР°Р·Р°Рґ`;
 }
 
 export function projectCosmicChip(event: CosmicEventItem, nowMs: number): ProjectedCosmicChip | null {
@@ -205,3 +205,4 @@ export function projectCosmicChips(
   }
   return raw;
 }
+

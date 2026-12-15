@@ -1,5 +1,5 @@
 import { Injectable, computed, signal } from '@angular/core';
-import { Capacitor } from '@capacitor/core';
+import { getNetworkStatus, isMobileShellRuntime, storageSet } from '@lemon/mobile-shell';
 import { ServerEnvKey, ServerEnvOption } from './chat-types';
 
 const STORAGE_KEY = 'lemon_timelines_chat_env';
@@ -7,7 +7,7 @@ const STORAGE_KEY = 'lemon_timelines_chat_env';
 export const isDesktopOrMobileShell = (): boolean => {
   if (typeof window === 'undefined') return false;
   const hasTauri = Boolean((window as unknown as { __TAURI__?: unknown }).__TAURI__);
-  return hasTauri || Capacitor.isNativePlatform();
+  return hasTauri || isMobileShellRuntime();
 };
 
 export const SERVER_ENV_OPTIONS: readonly ServerEnvOption[] = [
@@ -69,11 +69,18 @@ export class EnvironmentService {
   setEnv(key: ServerEnvKey): void {
     if (!this.options.some((opt) => opt.key === key)) return;
     this.envKey.set(key);
-    try {
-      localStorage.setItem(STORAGE_KEY, key);
-    } catch {
-      // ignore storage errors
+    void storageSet(STORAGE_KEY, key);
+  }
+
+  /** On cellular networks, auto-switch from LAN to Tailscale if no explicit non-LAN env is set. */
+  async autoAdjustForNetwork(): Promise<boolean> {
+    if (!this.isShell) return false;
+    const status = await getNetworkStatus();
+    if (status.connectionType === 'cellular' && this.envKey() === 'lan') {
+      this.setEnv('tailscale');
+      return true;
     }
+    return false;
   }
 
   private restore(): ServerEnvKey {

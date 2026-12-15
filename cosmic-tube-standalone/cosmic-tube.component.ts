@@ -1,10 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import { CosmicDomainKind, CosmicEventItem, ProjectedCosmicChip } from '../../core/chat-types';
+﻿import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { CosmicDomainKind, CosmicEventItem, ProjectedCosmicChip } from './cosmic-tube.types';
 import {
   COSMIC_DOMAIN_META,
   COSMIC_NOW_Y_PERCENT,
   COSMIC_RULER_TICKS,
-} from '../../core/cosmic-tube.utils';
+} from './cosmic-tube.utils';
 
 @Component({
   selector: 'app-cosmic-tube',
@@ -40,7 +40,7 @@ export class CosmicTubeComponent {
     if (!ev?.raw?.payload) return null;
     try {
       const text = JSON.stringify(ev.raw.payload, null, 2);
-      return text.length > 360 ? `${text.slice(0, 356)}…` : text;
+      return text.length > 360 ? `${text.slice(0, 356)}вЂ¦` : text;
     } catch {
       return null;
     }
@@ -58,3 +58,4 @@ export class CosmicTubeComponent {
     }
   }
 }
+
