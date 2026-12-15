@@ -50,6 +50,7 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 // In-memory micro-caches: compact hero avatar map (5 min TTL) + thumbnail images (10 min TTL) + YouTube oEmbed (30 min TTL)
