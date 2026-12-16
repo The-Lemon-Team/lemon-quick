@@ -132,16 +132,23 @@
 
   /* ───────── Platform Backdrop ───────── */
   .app-backdrop {
-    background: var(--tc-platform);
+    background-color: var(--tc-platform);
+    background-image:
+      radial-gradient(680px 440px at 8% 4%, rgb(var(--lemon-primary-rgb) / 0.22), transparent 62%),
+      radial-gradient(620px 420px at 94% 92%, rgb(var(--lemon-info-rgb) / 0.18), transparent 60%),
+      radial-gradient(rgb(var(--lemon-text-muted-rgb) / 0.16) 1px, transparent 1px);
+    background-size: auto, auto, 22px 22px;
     color: var(--tc-ink);
   }
 
-  /* ───────── Floating Panels (Lemon Atom / Slate surfaces) ───────── */
+  /* ───────── Floating Panels (Lemon Atom / Slate translucent surfaces) ───────── */
   .chat-island {
     border-radius: 18px;
     border: 1px solid var(--tc-island-border);
-    background: var(--tc-island-bg);
+    background-color: rgb(var(--lemon-panel-rgb) / 0.82);
     box-shadow: var(--tc-island-shadow);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
   }
 
   .chat-muted {
@@ -244,6 +251,156 @@
     background: var(--tc-tile-subtle);
   }
 
+  /* ───────── Telegram-style Left Folder Rail & Sidebar Resizer ───────── */
+  .tg-folder-rail {
+    border-right: 1px solid var(--tc-divider);
+    background: var(--tc-tile-subtle);
+  }
+  .tg-rail-item {
+    position: relative;
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 7px 4px;
+    border-radius: 12px;
+    color: var(--tc-muted);
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease;
+  }
+  .tg-rail-item:hover {
+    background: var(--tc-surface-hover);
+    color: var(--tc-ink);
+  }
+  .tg-rail-item--active {
+    background: var(--tc-accent-soft);
+    color: var(--tc-accent);
+  }
+  .tg-rail-item--active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--tc-accent);
+  }
+  .tg-rail-icon {
+    font-size: 18px;
+    line-height: 1;
+  }
+  .tg-rail-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+  .tg-rail-badge {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    min-width: 16px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 9999px;
+    background: var(--tc-tile-muted);
+    color: var(--tc-ink-secondary);
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 15px;
+    text-align: center;
+  }
+  .tg-rail-item--active .tg-rail-badge {
+    background: var(--tc-accent);
+    color: var(--tc-on-accent);
+  }
+
+  .sidebar-resizer {
+    position: relative;
+    width: 12px;
+    margin: 0 -2px;
+    flex-shrink: 0;
+    cursor: col-resize;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+  }
+  .sidebar-resizer__grip {
+    width: 3px;
+    height: 44px;
+    border-radius: 9999px;
+    background: var(--tc-control-border);
+    opacity: 0.45;
+    transition: opacity 140ms ease, height 140ms ease, background 140ms ease;
+  }
+  .sidebar-resizer:hover .sidebar-resizer__grip,
+  .sidebar-resizer--active .sidebar-resizer__grip {
+    height: 76px;
+    opacity: 1;
+    background: var(--tc-accent);
+  }
+
+  /* ───────── Telegram-style Folder Tabs & Header Popover ───────── */
+  .tg-folder-tabs {
+    border-bottom: 1px solid var(--tc-divider);
+  }
+  .tg-folder-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 8px 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--tc-muted);
+    border-bottom: 2.5px solid transparent;
+    cursor: pointer;
+    transition: color 140ms ease, border-color 140ms ease;
+  }
+  .tg-folder-tab:hover {
+    color: var(--tc-ink);
+  }
+  .tg-folder-tab--active {
+    color: var(--tc-accent);
+    border-bottom-color: var(--tc-accent);
+  }
+  .tg-folder-count {
+    border-radius: 9999px;
+    padding: 0 5px;
+    font-size: 9.5px;
+    font-weight: 800;
+    line-height: 15px;
+    background: var(--tc-tile-muted);
+    color: var(--tc-ink-secondary);
+  }
+  .tg-folder-tab--active .tg-folder-count {
+    background: var(--tc-accent);
+    color: var(--tc-on-accent);
+  }
+
+  .header-menu-popover {
+    border: 1px solid var(--tc-island-border);
+    background: var(--tc-island-bg);
+    box-shadow: var(--tc-island-shadow);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+  .header-menu-item {
+    color: var(--tc-ink);
+    cursor: pointer;
+    transition: background 120ms ease;
+  }
+  .header-menu-item:hover {
+    background: var(--tc-surface-hover);
+  }
+
   .board-folder-chip {
     background: var(--tc-tile-muted);
     color: var(--tc-ink-secondary);
@@ -260,18 +417,43 @@
     color: var(--tc-ink);
   }
 
-  /* ───────── Board Rows ───────── */
+  /* ───────── Board Cards & Live Previews ───────── */
   .board-row {
-    border: 1px solid transparent;
-    background: transparent;
+    position: relative;
+    border: 1px solid rgb(var(--lemon-text-muted-rgb) / 0.11);
+    background: rgb(var(--lemon-tile-subtle-rgb) / 0.52);
   }
   .board-row:hover {
     background: var(--tc-surface-hover);
-    border-color: var(--tc-tile-border);
+    border-color: var(--tc-tile-border-hover);
   }
   .board-row--active {
     background: var(--tc-row-active);
     border-color: var(--tc-row-active-border);
+    box-shadow: 0 6px 18px rgb(var(--lemon-primary-rgb) / 0.16);
+  }
+  .board-avatar {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24);
+  }
+  .board-activity-dot {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    height: 11px;
+    width: 11px;
+    border-radius: 9999px;
+    border: 2px solid var(--tc-island-bg);
+  }
+  .board-activity-dot--live {
+    background: #10b981;
+    box-shadow: 0 0 0 2px rgb(16 185 129 / 0.28);
+  }
+  .board-activity-dot--recent {
+    background: #38bdf8;
+  }
+  .board-stat-pill {
+    background: var(--tc-tile-muted);
+    color: var(--tc-ink-secondary);
   }
   .board-count-badge {
     background: var(--tc-tile-muted);
@@ -290,7 +472,7 @@
     background: var(--tc-tile-subtle);
   }
   .chat-feed-surface {
-    background: var(--tc-canvas);
+    background-color: rgb(var(--lemon-canvas-rgb) / 0.56);
   }
   .chat-composer-wrap {
     border-top: 1px solid var(--tc-divider);
@@ -321,10 +503,14 @@
     background: var(--tc-control-hover);
     border-color: var(--tc-control-border-hover);
   }
-  .hero-quick-pill--active {
+  .hero-quick-pill--active,
+  .hero-quick-pill--active:hover {
     background: var(--tc-accent);
     border-color: var(--tc-accent);
     color: var(--tc-on-accent);
+  }
+  .hero-quick-pill--active:hover {
+    filter: brightness(1.08);
   }
 
   /* ───────── Toast & Alert Banners ───────── */
@@ -353,7 +539,16 @@
 
   .mobile-bottom-nav {
     border-top: 1px solid var(--tc-divider);
-    background: var(--tc-island-bg);
+    background: rgb(var(--lemon-panel-rgb) / 0.88);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .pane-enter-right {
+    animation: pane-slide-right 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .pane-enter-left {
+    animation: pane-slide-left 340ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .mobile-nav-btn {
@@ -367,6 +562,28 @@
   .mobile-nav-btn--active {
     background: var(--tc-accent-soft);
     color: var(--tc-accent);
+  }
+}
+
+@keyframes pane-slide-right {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pane-slide-left {
+  from {
+    opacity: 0;
+    transform: translate3d(-24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 

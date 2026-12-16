@@ -1,0 +1,396 @@
+<div
+  class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-5"
+  role="dialog"
+  aria-modal="true"
+  aria-label="Управление папками досок"
+  (click)="close.emit()"
+>
+  <div
+    class="chat-island flex max-h-[86dvh] w-full max-w-[430px] flex-col overflow-hidden shadow-2xl"
+    (click)="$event.stopPropagation()"
+  >
+    <!-- ═══════════════ VIEW 1: Chat Folders List (Telegram Screenshot 2) ═══════════════ -->
+    @if (view() === 'list') {
+      <header class="chat-stage-head flex items-center justify-between gap-2 px-4 py-3">
+        <h2 class="font-display text-sm font-extrabold">Папки досок</h2>
+        <button
+          type="button"
+          class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs font-bold"
+          aria-label="Закрыть"
+          (click)="close.emit()"
+        >
+          ✕
+        </button>
+      </header>
+
+      <div class="scroll-thin min-h-0 flex-1 overflow-y-auto">
+        <!-- Hero Banner -->
+        <div class="flex flex-col items-center gap-2 border-b px-5 py-5 text-center" style="border-color: var(--tc-divider)">
+          <div class="lemon-mascot-badge flex h-14 w-14 items-center justify-center rounded-2xl text-3xl">
+            🗂️
+          </div>
+          <p class="chat-muted max-w-[300px] text-xs leading-relaxed">
+            Создавайте папки для разных групп досок и быстро переключайтесь между ними.
+          </p>
+        </div>
+
+        <!-- My Folders Section -->
+        <div class="p-4 space-y-2">
+          <div class="flex items-center justify-between px-1">
+            <span class="text-xs font-extrabold" style="color: var(--tc-accent)">Мои папки</span>
+            <span class="chat-muted text-[11px] font-semibold">{{ folders().length }}</span>
+          </div>
+
+          <div class="space-y-1">
+            @for (folder of folders(); track folder.id) {
+              <div
+                role="button"
+                tabindex="0"
+                class="board-row flex cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5"
+                (click)="openEdit(folder)"
+                (keydown.enter)="openEdit(folder)"
+              >
+                <span
+                  class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-lg"
+                  [style.background]="folder.color + '22'"
+                  [style.border]="'1px solid ' + folder.color + '55'"
+                >
+                  {{ folder.icon }}
+                </span>
+
+                <div class="min-w-0 flex-1">
+                  <div class="truncate text-[13px] font-bold leading-snug">{{ folder.name }}</div>
+                  <div class="chat-muted text-[11px]">
+                    {{ folderBoardCount(folder.id) }}
+                    {{ folderBoardCount(folder.id) === 1 ? 'доска' : 'досок' }}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  class="cartoon-icon-btn h-8 w-8 shrink-0 rounded-xl text-xs opacity-70 hover:opacity-100 hover:text-rose-400"
+                  title="Удалить папку (доски останутся)"
+                  aria-label="Удалить папку"
+                  [disabled]="saving()"
+                  (click)="onDeleteFromList($event, folder)"
+                >
+                  🗑️
+                </button>
+              </div>
+            } @empty {
+              <div class="chat-muted py-6 text-center text-xs">
+                Папок пока нет — создайте первую ниже
+              </div>
+            }
+          </div>
+        </div>
+      </div>
+
+      <footer class="chat-composer-wrap flex items-center justify-between gap-2 px-4 py-3">
+        <button
+          type="button"
+          class="cartoon-pill-btn cartoon-pill-btn--active flex-1 rounded-xl px-4 py-2 text-xs font-bold"
+          (click)="openCreate()"
+        >
+          ＋ Создать папку
+        </button>
+      </footer>
+    }
+
+    <!-- ═══════════════ VIEW 2: Edit / Create Folder (Telegram Screenshot 3) ═══════════════ -->
+    @if (view() === 'edit') {
+      <header class="chat-stage-head flex items-center justify-between gap-2 px-4 py-3">
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            class="cartoon-icon-btn h-7 w-7 rounded-xl text-sm font-bold"
+            aria-label="Назад к списку папок"
+            (click)="backToList()"
+          >
+            ←
+          </button>
+          <h2 class="font-display text-sm font-extrabold">
+            {{ editingFolderId() ? 'Редактировать папку' : 'Новая папка' }}
+          </h2>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          @if (editingFolderId()) {
+            <button
+              type="button"
+              class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs text-rose-400"
+              title="Удалить папку"
+              aria-label="Удалить папку"
+              [disabled]="saving()"
+              (click)="onDeleteCurrent()"
+            >
+              🗑️
+            </button>
+          }
+          <button
+            type="button"
+            class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs font-bold"
+            aria-label="Закрыть"
+            (click)="close.emit()"
+          >
+            ✕
+          </button>
+        </div>
+      </header>
+
+      <div class="scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <!-- Folder Name & Icon Circle -->
+        <section class="flex items-center gap-3">
+          <button
+            type="button"
+            class="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-2xl"
+            [style.background]="draftColor() + '24'"
+            [style.border]="'1.5px solid ' + draftColor() + '77'"
+            title="Выбрать иконку и цвет папки"
+            (click)="appearanceOpen.set(!appearanceOpen())"
+          >
+            <span>{{ draftIcon() }}</span>
+            <span class="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-black/75 text-[9px] text-white">
+              ✏️
+            </span>
+          </button>
+
+          <div class="min-w-0 flex-1">
+            <span class="block text-[10px] font-bold uppercase tracking-wider" style="color: var(--tc-accent)">
+              Название папки
+            </span>
+            <div class="mt-0.5 flex items-center gap-1.5 border-b pb-1" style="border-color: var(--tc-accent)">
+              <input
+                type="text"
+                class="w-full bg-transparent text-sm font-bold outline-none placeholder:opacity-55"
+                placeholder="Например: Работа, Игры, Проекты…"
+                [value]="draftName()"
+                (input)="onNameInput($event)"
+                (keydown.enter)="submitEdit()"
+                maxlength="80"
+              />
+              <button
+                type="button"
+                class="text-sm opacity-70 hover:opacity-100"
+                title="Иконка и цвет"
+                (click)="appearanceOpen.set(!appearanceOpen())"
+              >
+                😊
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Collapsible Icon + Color Picker -->
+        @if (appearanceOpen()) {
+          <section class="folder-editor-card space-y-2.5 rounded-2xl p-3">
+            <div>
+              <span class="chat-muted mb-1 block text-[10px] font-bold uppercase tracking-wider">Иконка</span>
+              <div class="flex flex-wrap gap-1">
+                @for (icon of iconPresets; track icon) {
+                  <button
+                    type="button"
+                    class="cartoon-icon-btn h-7 w-7 rounded-lg text-sm"
+                    [class.cartoon-pill-btn--active]="draftIcon() === icon"
+                    (click)="draftIcon.set(icon)"
+                  >
+                    {{ icon }}
+                  </button>
+                }
+              </div>
+            </div>
+
+            <div>
+              <span class="chat-muted mb-1 block text-[10px] font-bold uppercase tracking-wider">Цвет</span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                @for (color of colorPresets; track color) {
+                  <button
+                    type="button"
+                    class="h-5 w-5 rounded-full border-2"
+                    [style.background]="color"
+                    [class.scale-110]="draftColor() === color"
+                    [class.border-current]="draftColor() === color"
+                    [class.border-transparent]="draftColor() !== color"
+                    (click)="draftColor.set(color)"
+                  ></button>
+                }
+              </div>
+            </div>
+          </section>
+        }
+
+        <!-- Included Boards (Telegram "Included chats" list) -->
+        <section class="space-y-2">
+          <div class="flex items-center justify-between px-1">
+            <span class="text-xs font-extrabold" style="color: var(--tc-accent)">Включённые доски</span>
+            <span class="chat-muted text-[11px] font-bold">{{ includedBoards().length }}</span>
+          </div>
+
+          <button
+            type="button"
+            class="board-row flex w-full items-center gap-3 rounded-2xl px-3 py-2 text-left"
+            (click)="view.set('pick_boards')"
+          >
+            <span class="lemon-mascot-badge flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-extrabold">
+              ＋
+            </span>
+            <span class="text-[13px] font-bold" style="color: var(--tc-accent)">Добавить доски</span>
+          </button>
+
+          <div class="space-y-1">
+            @for (b of includedBoards(); track b.slug) {
+              @let logoSrc = boardLogoUrl(b);
+              @let accent = boardAccent(b);
+              <div class="flex items-center gap-2.5 rounded-xl px-2 py-1.5 hover:bg-black/5">
+                <div
+                  class="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl text-base"
+                  [style.background]="'linear-gradient(145deg, ' + accent + '36, ' + accent + '14)'"
+                  [style.border]="'1px solid ' + accent + '55'"
+                >
+                  @if (logoSrc) {
+                    <img [src]="logoSrc" [alt]="b.title" class="h-full w-full object-cover" />
+                  } @else {
+                    <span>{{ boardLogoIcon(b) }}</span>
+                  }
+                </div>
+
+                <div class="min-w-0 flex-1">
+                  <div class="truncate text-[13px] font-bold">{{ b.title }}</div>
+                  <div class="chat-muted text-[10.5px]">{{ b.notesCount }} сообщ.</div>
+                </div>
+
+                <button
+                  type="button"
+                  class="cartoon-icon-btn h-7 w-7 shrink-0 rounded-lg text-xs opacity-65 hover:opacity-100"
+                  title="Убрать из папки"
+                  aria-label="Убрать доску из папки"
+                  (click)="removeBoardFromDraft(b.slug)"
+                >
+                  ✕
+                </button>
+              </div>
+            } @empty {
+              <div class="chat-muted py-4 text-center text-xs">
+                Пока нет выбранных досок — нажмите «Добавить доски»
+              </div>
+            }
+          </div>
+        </section>
+      </div>
+
+      <footer class="chat-composer-wrap flex items-center justify-end gap-2 px-4 py-3">
+        <button
+          type="button"
+          class="cartoon-pill-btn rounded-xl px-3.5 py-1.5 text-xs font-bold"
+          (click)="backToList()"
+        >
+          Отмена
+        </button>
+        <button
+          type="button"
+          class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-4 py-1.5 text-xs font-bold disabled:opacity-45"
+          [disabled]="!canSaveEdit()"
+          (click)="submitEdit()"
+        >
+          {{ saving() ? 'Сохраняем…' : 'Сохранить' }}
+        </button>
+      </footer>
+    }
+
+    <!-- ═══════════════ VIEW 3: Pick Boards Sub-View ("+ Add Chats") ═══════════════ -->
+    @if (view() === 'pick_boards') {
+      <header class="chat-stage-head flex items-center justify-between gap-2 px-4 py-3">
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            class="cartoon-icon-btn h-7 w-7 rounded-xl text-sm font-bold"
+            aria-label="Назад к редактированию папки"
+            (click)="view.set('edit')"
+          >
+            ←
+          </button>
+          <div>
+            <h2 class="font-display text-sm font-extrabold leading-tight">Добавить доски</h2>
+            <p class="chat-muted text-[10.5px]">Выбрано: {{ selectedSlugs().size }}</p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-3 py-1 text-xs font-bold"
+          (click)="view.set('edit')"
+        >
+          ✓ Готово
+        </button>
+      </header>
+
+      <div class="border-b px-4 py-2.5 space-y-2" style="border-color: var(--tc-divider)">
+        <div class="flex items-center gap-1.5">
+          <label class="cartoon-search flex flex-1 items-center gap-1.5 rounded-xl px-2.5 py-1.5">
+            <span class="text-xs opacity-70" aria-hidden="true">🔍</span>
+            <input
+              type="search"
+              class="w-full bg-transparent text-xs outline-none placeholder:opacity-60"
+              placeholder="Найти доску…"
+              [value]="pickerSearch()"
+              (input)="onPickerSearchInput($event)"
+            />
+          </label>
+          <button
+            type="button"
+            class="folder-pill rounded-xl px-2.5 py-1.5 text-[11px] font-bold"
+            [class.folder-pill--active]="pickerFilter() === 'all'"
+            (click)="pickerFilter.set('all')"
+          >
+            Все
+          </button>
+          <button
+            type="button"
+            class="folder-pill rounded-xl px-2.5 py-1.5 text-[11px] font-bold"
+            [class.folder-pill--active]="pickerFilter() === 'uncategorized'"
+            (click)="pickerFilter.set('uncategorized')"
+          >
+            Без папки
+          </button>
+        </div>
+      </div>
+
+      <div class="scroll-thin min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
+        @for (b of pickerBoards(); track b.slug) {
+          @let checked = isBoardSelected(b.slug);
+          @let logoSrc = boardLogoUrl(b);
+          @let accent = boardAccent(b);
+          <button
+            type="button"
+            class="board-row flex w-full items-center gap-2.5 rounded-2xl p-2 text-left"
+            [class.board-row--active]="checked"
+            (click)="toggleBoardSelection(b.slug)"
+          >
+            <div
+              class="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl text-base"
+              [style.background]="'linear-gradient(145deg, ' + accent + '36, ' + accent + '14)'"
+              [style.border]="'1px solid ' + accent + '55'"
+            >
+              @if (logoSrc) {
+                <img [src]="logoSrc" [alt]="b.title" class="h-full w-full object-cover" />
+              } @else {
+                <span>{{ boardLogoIcon(b) }}</span>
+              }
+            </div>
+
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-[13px] font-bold">{{ b.title }}</div>
+              <div class="chat-muted truncate text-[10.5px]">{{ b.notesCount }} сообщ.</div>
+            </div>
+
+            <span class="shrink-0 text-base leading-none">
+              {{ checked ? '☑️' : '⬜' }}
+            </span>
+          </button>
+        } @empty {
+          <div class="chat-muted py-6 text-center text-xs">Досок по фильтру нет</div>
+        }
+      </div>
+    }
+  </div>
+</div>

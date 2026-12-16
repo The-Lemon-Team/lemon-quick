@@ -14,6 +14,14 @@ import {
   saveThemeState,
 } from '@lemon/themes';
 
+export type FolderLayoutMode = 'rail' | 'tabs';
+
+const FOLDER_LAYOUT_KEY = 'lemon_quick_folder_layout';
+const SIDEBAR_WIDTH_KEY = 'lemon_quick_sidebar_width';
+export const DEFAULT_SIDEBAR_WIDTH = 320;
+export const MIN_SIDEBAR_WIDTH = 228;
+export const MAX_SIDEBAR_WIDTH = 620;
+
 interface TauriGlobal {
   core?: {
     invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -44,6 +52,11 @@ export class ThemeModeService {
 
   readonly compact = signal(false);
   readonly alwaysOnTop = signal(false);
+  readonly folderLayout = signal<FolderLayoutMode>(this.readFolderLayout());
+  readonly sidebarWidth = signal<number>(this.readSidebarWidth());
+  readonly isTauriDesktop =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as { __TAURI__?: unknown }).__TAURI__);
 
   constructor() {
     effect(() => {
@@ -53,6 +66,58 @@ export class ThemeModeService {
       }
       saveThemeState(current);
     });
+  }
+
+  setFolderLayout(layout: FolderLayoutMode): void {
+    this.folderLayout.set(layout);
+    this.writeStorage(FOLDER_LAYOUT_KEY, layout);
+  }
+
+  toggleFolderLayout(): void {
+    this.setFolderLayout(this.folderLayout() === 'rail' ? 'tabs' : 'rail');
+  }
+
+  setSidebarWidth(width: number, persist = true): void {
+    const clamped = Math.round(
+      Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, width)),
+    );
+    this.sidebarWidth.set(clamped);
+    if (persist) {
+      this.writeStorage(SIDEBAR_WIDTH_KEY, String(clamped));
+    }
+  }
+
+  resetSidebarWidth(): void {
+    this.setSidebarWidth(DEFAULT_SIDEBAR_WIDTH, true);
+  }
+
+  private readFolderLayout(): FolderLayoutMode {
+    try {
+      const saved = localStorage.getItem(FOLDER_LAYOUT_KEY);
+      return saved === 'tabs' ? 'tabs' : 'rail';
+    } catch {
+      return 'rail';
+    }
+  }
+
+  private readSidebarWidth(): number {
+    try {
+      const raw = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
+      if (Number.isFinite(raw) && raw >= MIN_SIDEBAR_WIDTH && raw <= MAX_SIDEBAR_WIDTH) {
+        return Math.round(raw);
+      }
+      return DEFAULT_SIDEBAR_WIDTH;
+    } catch {
+      return DEFAULT_SIDEBAR_WIDTH;
+    }
+  }
+
+  private writeStorage(key: string, value: string): void {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // ignore storage quota errors
+    }
   }
 
   setPalette(palette: ThemePaletteId): void {

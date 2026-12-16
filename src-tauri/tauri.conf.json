@@ -16,8 +16,8 @@
         "title": "Lemon Quick · Доски и Чат",
         "width": 1060,
         "height": 760,
-        "minWidth": 380,
-        "minHeight": 540,
+        "minWidth": 320,
+        "minHeight": 440,
         "resizable": true,
         "fullscreen": false
       }

@@ -4,13 +4,18 @@
 >
   <!-- Main 2-Column Desktop / 2-Screen Mobile Workspace (No Cosmic Tube) -->
   <main
-    class="relative z-10 mx-auto flex min-h-0 w-full min-w-0 flex-1 transition-all duration-200"
-    [class]="mobile.isMobileMode() ? 'flex-col gap-0' : 'gap-3'"
+    class="relative z-10 mx-auto flex min-h-0 w-full min-w-0 flex-1"
+    [class.transition-all]="!resizingSidebar()"
+    [class.duration-200]="!resizingSidebar()"
+    [class]="mobile.isMobileMode() ? 'flex-col gap-0' : 'gap-0'"
     [class.max-w-[430px]]="!mobile.isMobileMode() && themeMode.compact()"
   >
     <!-- Left Column / Mobile Boards & Folders Screen -->
     @if (mobile.isMobileMode() ? mobile.mobileView() === 'boards' : !themeMode.compact()) {
-      <div [class]="mobile.isMobileMode() ? 'min-h-0 flex-1 w-full' : 'w-[292px] shrink-0'">
+      <div
+        [class]="mobile.isMobileMode() ? 'pane-enter-left min-h-0 flex-1 w-full' : 'min-h-0 shrink-0'"
+        [style.width.px]="!mobile.isMobileMode() ? effectiveSidebarWidth() : null"
+      >
         <app-board-sidebar
           [boards]="store.filteredBoards()"
           [totalBoardsCount]="store.boards().length"
@@ -19,6 +24,7 @@
           [uncategorizedCount]="store.folderCounts().uncategorized"
           [selectedFolderId]="store.selectedFolderId()"
           [savingFolder]="store.savingFolder()"
+          [creatingBoard]="store.creatingBoard()"
           [activeSlug]="store.activeBoard()?.slug ?? null"
           [search]="store.boardSearch()"
           [favoritesOnly]="store.favoritesOnly()"
@@ -26,8 +32,12 @@
           [envKey]="env.activeKey()"
           [envOptions]="env.options"
           [mobileMode]="mobile.isMobileMode()"
+          [compact]="themeMode.compact()"
+          [showPinButton]="!mobile.isNative"
+          [alwaysOnTop]="themeMode.alwaysOnTop()"
           [palette]="themeMode.palette()"
           [themeMode]="themeMode.mode()"
+          [folderLayout]="themeMode.folderLayout()"
           (selectBoard)="onSelectBoard($event)"
           (toggleFavorite)="store.toggleFavoriteBoard($event)"
           (searchChange)="store.boardSearch.set($event)"
@@ -36,18 +46,41 @@
           (reload)="store.reloadAll()"
           (togglePalette)="themeMode.togglePalette()"
           (toggleThemeMode)="themeMode.toggleMode()"
+          (toggleAlwaysOnTop)="themeMode.toggleAlwaysOnTop()"
+          (toggleCompact)="themeMode.toggleCompact()"
+          (openAppSettings)="appSettingsOpen.set(true)"
           (selectFolder)="store.selectFolder($event)"
           (createFolder)="store.createFolder($event)"
           (updateFolder)="store.updateFolder($event.id, $event.patch)"
           (deleteFolder)="store.deleteFolder($event)"
           (assignBoardFolder)="store.assignBoardFolder($event.board, $event.folderId)"
+          (createBoard)="onCreateBoard($event)"
+          (openBoardInfo)="store.openBoardModal($event)"
+          (openFolderModal)="store.openFoldersManager($event)"
+          (openFoldersManager)="store.openFoldersManager(null)"
         />
       </div>
+
+      <!-- Telegram-style Draggable Split Handle between Boards Sidebar & Chat -->
+      @if (!mobile.isMobileMode() && !themeMode.compact()) {
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Изменить ширину списка досок"
+          title="Потяните для изменения ширины (двойной клик — сброс)"
+          class="sidebar-resizer"
+          [class.sidebar-resizer--active]="resizingSidebar()"
+          (pointerdown)="onResizePointerDown($event)"
+          (dblclick)="themeMode.resetSidebarWidth()"
+        >
+          <span class="sidebar-resizer__grip" aria-hidden="true"></span>
+        </div>
+      }
     }
 
     <!-- Right Column / Mobile Chat Screen -->
     @if (!mobile.isMobileMode() || mobile.mobileView() === 'chat') {
-      <div class="min-h-0 min-w-0 flex-1">
+      <div class="min-h-0 min-w-0 flex-1" [class.pane-enter-right]="mobile.isMobileMode()">
         <app-chat-stage
           [boards]="store.boards()"
           [activeBoard]="store.activeBoard()"
@@ -68,6 +101,7 @@
           [themeMode]="themeMode.mode()"
           [compact]="themeMode.compact()"
           [alwaysOnTop]="themeMode.alwaysOnTop()"
+          [showPinButton]="!mobile.isNative"
           [mobileMode]="mobile.isMobileMode()"
           [pendingMedia]="store.resolvedPendingMedia()"
           [uploadingMedia]="store.uploadingMedia()"
@@ -91,6 +125,9 @@
           (backToBoards)="setMobileView('boards')"
           (uploadFiles)="store.uploadMediaFiles($event)"
           (removeMedia)="store.removePendingMedia($event)"
+          (openImage)="store.openLightbox($event.url, $event.caption)"
+          (openBoardInfo)="store.openBoardModal()"
+          (openAppSettings)="appSettingsOpen.set(true)"
         />
       </div>
     }
@@ -119,6 +156,118 @@
         <span class="max-w-[140px] truncate">{{ store.activeBoard()?.title || 'Чат' }}</span>
       </button>
     </nav>
+  }
+
+  <!-- Full-Window App Settings Modal -->
+  @if (appSettingsOpen()) {
+    <app-settings-modal
+      [folderLayout]="themeMode.folderLayout()"
+      [sidebarWidth]="effectiveSidebarWidth()"
+      [palette]="themeMode.palette()"
+      [themeMode]="themeMode.mode()"
+      [alwaysOnTop]="themeMode.alwaysOnTop()"
+      [compact]="themeMode.compact()"
+      [showPinButton]="!mobile.isNative"
+      [mobileMode]="mobile.isMobileMode()"
+      [envKey]="env.activeKey()"
+      [envOptions]="env.options"
+      [folders]="store.folders()"
+      (close)="appSettingsOpen.set(false)"
+      (folderLayoutChange)="themeMode.setFolderLayout($event)"
+      (sidebarWidthChange)="themeMode.setSidebarWidth($event)"
+      (resetSidebarWidth)="themeMode.resetSidebarWidth()"
+      (togglePalette)="themeMode.togglePalette()"
+      (toggleThemeMode)="themeMode.toggleMode()"
+      (toggleAlwaysOnTop)="themeMode.toggleAlwaysOnTop()"
+      (toggleCompact)="themeMode.toggleCompact()"
+      (envChange)="onEnvChange($event)"
+      (editFolder)="openFolderFromSettings($event)"
+    />
+  }
+
+  <!-- Telegram-style Full-Window Chat Folders & Edit Folder Manager Modal -->
+  @if (store.foldersManagerState().open) {
+    <app-folders-manager-modal
+      [folders]="store.folders()"
+      [boards]="store.boards()"
+      [folderCounts]="store.folderCounts().byFolder"
+      [initialFolderId]="store.foldersManagerState().folderId"
+      [saving]="store.savingFolder()"
+      (close)="store.closeFolderModal()"
+      (createFolder)="onCreateFolderFromManager($event)"
+      (saveFolder)="onSaveFolderModal($event)"
+      (deleteFolder)="store.deleteFolder($event)"
+    />
+  }
+
+  <!-- Telegram-style Full-Window Board Info & Edit Modal -->
+  @if (store.boardModalOpen() && store.activeBoard(); as modalBoard) {
+    <app-board-info-modal
+      [board]="modalBoard"
+      [notes]="store.quickNotes()"
+      [folders]="store.folders()"
+      [saving]="store.savingBoard()"
+      [uploadingLogo]="store.uploadingLogo()"
+      (close)="store.closeBoardModal()"
+      (saveBoard)="store.updateBoard($event.slug, $event.patch)"
+      (uploadLogo)="onUploadBoardLogo($event)"
+      (assignFolder)="store.assignBoardFolder($event.board, $event.folderId)"
+      (openPhoto)="store.openLightbox($event.url, $event.caption)"
+      (filterByTag)="store.toggleTagFilter($event)"
+    />
+  }
+
+  <!-- Telegram-style Interactive Avatar Cropper Modal -->
+  @if (store.cropperSession(); as cropSession) {
+    <app-avatar-cropper-modal
+      [file]="cropSession.file"
+      (confirm)="store.confirmAvatarCrop($event)"
+      (cancel)="store.cancelAvatarCrop()"
+    />
+  }
+
+  <!-- Full-Window Image Lightbox (outside blurred panels so fixed inset-0 covers entire window) -->
+  @if (store.lightboxImage(); as lb) {
+    <div
+      class="quick-lightbox fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-5 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Просмотр изображения"
+      (click)="store.closeLightbox()"
+    >
+      <div
+        class="flex w-full max-w-4xl items-center justify-between gap-2 pb-3 text-white"
+        (click)="$event.stopPropagation()"
+      >
+        <span class="truncate text-xs font-bold">{{ lb.caption }}</span>
+        <div class="flex shrink-0 items-center gap-2">
+          <a
+            [href]="lb.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/25"
+            (click)="openExternal(lb.url, $event)"
+          >
+            ↗ Оригинал
+          </a>
+          <button
+            type="button"
+            class="flex h-8 w-8 items-center justify-center rounded-xl bg-white/15 text-sm font-bold text-white hover:bg-white/25"
+            aria-label="Закрыть Lightbox"
+            (click)="store.closeLightbox()"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <img
+        [src]="lb.url"
+        [alt]="lb.caption"
+        class="max-h-[82vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl"
+        (click)="$event.stopPropagation()"
+      />
+    </div>
   }
 
   <!-- Floating Error / Toast Banner -->

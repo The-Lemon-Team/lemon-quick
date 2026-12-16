@@ -6,12 +6,14 @@ import {
   BoardNoteView,
   BoardView,
   CreateBoardFolderInput,
+  CreateBoardInput,
   CreateTodoItemInput,
   UpdateBoardFolderInput,
+  UpdateBoardInput,
 } from '@lemon/boards-sdk';
 import { ChatAttachment, ChatComposerActor, ChatMessage, ChatSendEvent } from '@lemon/universe-ui';
 import { BoardsChatApiService } from './boards-chat-api.service';
-import { BoardFolderFilter, QuickMediaItem, QuickNoteView } from './chat-types';
+import { BoardFolderFilter, LightboxImage, QuickMediaItem, QuickNoteView } from './chat-types';
 import { EnvironmentService } from './environment.service';
 import { IdentityService } from './identity.service';
 import { MobileBridgeService } from './mobile-bridge.service';
@@ -28,11 +30,27 @@ function resolveAssetUrl(rawUrl: string | null | undefined, base: string): strin
   return cleanBase ? `${cleanBase}${cleanPath}` : cleanPath;
 }
 
+function resolveMediaUrl(
+  rawUrl: string | null | undefined,
+  boardsApiBase: string,
+  mediaApiBase: string,
+): string | null {
+  if (!rawUrl) return null;
+  if (/^(?:https?:|data:|blob:)/i.test(rawUrl)) return rawUrl;
+  const cleanPath = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
+  if (cleanPath.startsWith('/api/')) {
+    const boardsOrigin = boardsApiBase.replace(/\/api\/?$/i, '').replace(/\/+$/, '');
+    return boardsOrigin ? `${boardsOrigin}${cleanPath}` : cleanPath;
+  }
+  return resolveAssetUrl(cleanPath, mediaApiBase);
+}
+
 export function boardNoteToChatMessage(
   note: BoardNoteView,
   actorLookup: ReadonlyMap<string, BoardActor>,
   heroesBase: string,
   mediaBase: string,
+  boardsApiBase = '/api',
 ): ChatMessage {
   const attachments: ChatAttachment[] = (note.media ?? []).map((media, index) => ({
     id: media.id || `${note.id}-media-${index}`,
@@ -44,9 +62,9 @@ export function boardNoteToChatMessage(
           : media.kind === 'VIDEO'
             ? 'video'
             : 'document',
-    url: resolveAssetUrl(media.url, mediaBase) ?? media.url,
+    url: resolveMediaUrl(media.url, boardsApiBase, mediaBase) ?? media.url,
     title: media.caption || media.filename,
-    thumbnailUrl: resolveAssetUrl(media.thumbnailUrl, mediaBase) ?? media.thumbnailUrl,
+    thumbnailUrl: resolveMediaUrl(media.thumbnailUrl, boardsApiBase, mediaBase) ?? media.thumbnailUrl,
   }));
   if (note.linkUrl) {
     attachments.push({
@@ -78,6 +96,13 @@ export function boardNoteToChatMessage(
     meta: note.workstationUser || note.actorTitle,
     badge: note.timelinesNoteId ? 'TimeLines' : note.seasonsNoteId ? 'Seasons' : null,
   };
+}
+
+export function getBoardFolderIds(board: BoardView): string[] {
+  if (Array.isArray(board.folderIds) && board.folderIds.length > 0) {
+    return board.folderIds;
+  }
+  return board.folderId ? [board.folderId] : [];
 }
 
 export function boardActorToComposerActor(actor: BoardActor): ChatComposerActor {
@@ -115,16 +140,27 @@ export class ChatWorkspaceStore implements OnDestroy {
   readonly activeTag = signal<string | null>(null);
 
   readonly loadingBoards = signal(false);
+  readonly creatingBoard = signal(false);
+  readonly savingBoard = signal(false);
+  readonly boardModalOpen = signal(false);
   readonly loadingNotes = signal(false);
   readonly sending = signal(false);
   readonly savingEditId = signal<string | null>(null);
   readonly savingFolder = signal(false);
+  readonly folderModalId = signal<string | null>(null);
+  readonly foldersManagerState = signal<{ open: boolean; folderId: string | null }>({
+    open: false,
+    folderId: null,
+  });
   readonly uploadingMedia = signal(false);
+  readonly uploadingLogo = signal(false);
+  readonly cropperSession = signal<{ file: File; resolve: (file: File | null) => void } | null>(null);
   readonly pendingMedia = signal<BoardNoteMedia[]>([]);
   readonly selectedQuickTags = signal<string[]>([]);
   readonly todoMode = signal(false);
   readonly error = signal<string | null>(null);
   readonly toast = signal<string | null>(null);
+  readonly lightboxImage = signal<LightboxImage | null>(null);
 
   readonly activeBoard = computed<BoardView | null>(() => {
     const slug = this.activeSlug();
@@ -137,8 +173,11 @@ export class ChatWorkspaceStore implements OnDestroy {
     const byFolder = new Map<string, number>();
     let uncategorized = 0;
     for (const board of this.boards()) {
-      if (board.folderId) {
-        byFolder.set(board.folderId, (byFolder.get(board.folderId) ?? 0) + 1);
+      const fIds = getBoardFolderIds(board);
+      if (fIds.length > 0) {
+        for (const fId of fIds) {
+          byFolder.set(fId, (byFolder.get(fId) ?? 0) + 1);
+        }
       } else {
         uncategorized += 1;
       }
@@ -151,17 +190,20 @@ export class ChatWorkspaceStore implements OnDestroy {
     const favOnly = this.favoritesOnly();
     const folderFilter = this.selectedFolderId();
     return this.boards().filter((board) => {
-      if (folderFilter === '__none__' && board.folderId) return false;
-      if (folderFilter !== 'ALL' && folderFilter !== '__none__' && board.folderId !== folderFilter) {
+      const fIds = getBoardFolderIds(board);
+      if (folderFilter === '__none__' && fIds.length > 0) return false;
+      if (folderFilter !== 'ALL' && folderFilter !== '__none__' && !fIds.includes(folderFilter)) {
         return false;
       }
       if (favOnly && !board.isFavorite) return false;
       if (!query) return true;
+      const folderNames = (board.folders ?? []).map((f) => f.name).join(' ').toLowerCase();
       return (
         board.title.toLowerCase().includes(query) ||
         board.slug.toLowerCase().includes(query) ||
         (board.description ?? '').toLowerCase().includes(query) ||
-        (board.folderName ?? '').toLowerCase().includes(query)
+        (board.folderName ?? '').toLowerCase().includes(query) ||
+        folderNames.includes(query)
       );
     });
   });
@@ -191,10 +233,11 @@ export class ChatWorkspaceStore implements OnDestroy {
   });
 
   readonly resolvedPendingMedia = computed(() => {
+    const boardsBase = this.env.boardsApiBase();
     const mediaBase = this.env.mediaApiBase();
     return this.pendingMedia().map((item) => ({
       ...item,
-      previewUrl: resolveAssetUrl(item.thumbnailUrl || item.url, mediaBase) ?? item.url,
+      previewUrl: resolveMediaUrl(item.thumbnailUrl || item.url, boardsBase, mediaBase) ?? item.url,
     }));
   });
 
@@ -216,10 +259,11 @@ export class ChatWorkspaceStore implements OnDestroy {
 
     const actorLookup = new Map(this.actors().map((a) => [a.id, a]));
     const heroesBase = this.env.current().heroesAssetsBase;
+    const boardsBase = this.env.boardsApiBase();
     const mediaBase = this.env.mediaApiBase();
     return [...filtered]
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
-      .map((note) => boardNoteToChatMessage(note, actorLookup, heroesBase, mediaBase));
+      .map((note) => boardNoteToChatMessage(note, actorLookup, heroesBase, mediaBase, boardsBase));
   });
 
   readonly quickNotes = computed<QuickNoteView[]>(() => {
@@ -241,6 +285,7 @@ export class ChatWorkspaceStore implements OnDestroy {
 
     const actorLookup = new Map(this.actors().map((a) => [a.id, a]));
     const heroesBase = this.env.current().heroesAssetsBase;
+    const boardsBase = this.env.boardsApiBase();
     const mediaBase = this.env.mediaApiBase();
 
     return [...filtered]
@@ -252,8 +297,8 @@ export class ChatWorkspaceStore implements OnDestroy {
         const media: QuickMediaItem[] = (note.media ?? []).map((m, idx) => ({
           id: m.id || `${note.id}-m-${idx}`,
           kind: m.kind,
-          fullUrl: resolveAssetUrl(m.url, mediaBase) ?? m.url,
-          thumbUrl: resolveAssetUrl(m.thumbnailUrl || m.url, mediaBase) ?? m.url,
+          fullUrl: resolveMediaUrl(m.url, boardsBase, mediaBase) ?? m.url,
+          thumbUrl: resolveMediaUrl(m.thumbnailUrl || m.url, boardsBase, mediaBase) ?? m.url,
           caption: m.caption ?? null,
           filename: m.filename ?? null,
         }));
@@ -322,6 +367,73 @@ export class ChatWorkspaceStore implements OnDestroy {
     }
   }
 
+  async createBoard(input: CreateBoardInput): Promise<BoardView | null> {
+    const title = input.title.trim();
+    if (!title || this.creatingBoard()) return null;
+    this.creatingBoard.set(true);
+    this.error.set(null);
+    try {
+      const created = await this.api.createBoard({
+        ...input,
+        title,
+      });
+      this.boards.update((prev) =>
+        [created, ...prev].sort((a, b) => {
+          if (Boolean(a.isFavorite) !== Boolean(b.isFavorite)) return a.isFavorite ? -1 : 1;
+          return b.notesCount - a.notesCount;
+        }),
+      );
+      await this.selectBoard(created.slug);
+      void this.mobile.tapHaptic('medium');
+      this.showToast(`✨ Доска «${created.title}» создана`);
+      return created;
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      this.creatingBoard.set(false);
+    }
+  }
+
+  async updateBoard(slug: string, input: UpdateBoardInput): Promise<BoardView | null> {
+    if (this.savingBoard()) return null;
+    this.savingBoard.set(true);
+    this.error.set(null);
+    try {
+      const updated = await this.api.updateBoard(slug, input);
+      this.boards.update((prev) =>
+        prev
+          .map((b) => (b.slug === updated.slug ? updated : b))
+          .sort((a, b) => {
+            if (Boolean(a.isFavorite) !== Boolean(b.isFavorite)) return a.isFavorite ? -1 : 1;
+            return b.notesCount - a.notesCount;
+          }),
+      );
+      void this.mobile.tapHaptic('light');
+      this.showToast(`✅ Доска «${updated.title}» обновлена`);
+      return updated;
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      this.savingBoard.set(false);
+    }
+  }
+
+  async openBoardModal(slug?: string): Promise<void> {
+    if (slug && this.activeSlug() !== slug) {
+      await this.selectBoard(slug);
+    }
+    if (this.activeBoard()) {
+      this.boardModalOpen.set(true);
+      void this.mobile.tapHaptic('light');
+    }
+  }
+
+  closeBoardModal(): void {
+    this.boardModalOpen.set(false);
+  }
+
   async loadFolders(): Promise<void> {
     try {
       const list = await this.api.listFolders();
@@ -369,11 +481,21 @@ export class ChatWorkspaceStore implements OnDestroy {
       const updated = await this.api.updateFolder(id, patch);
       this.folders.update((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
       this.boards.update((prev) =>
-        prev.map((b) =>
-          b.folderId === updated.id
-            ? { ...b, folderName: updated.name, folderIcon: updated.icon, folderColor: updated.color }
-            : b,
-        ),
+        prev.map((b) => {
+          const folders = (b.folders ?? []).map((f) =>
+            f.id === updated.id ? { ...f, name: updated.name, icon: updated.icon, color: updated.color } : f,
+          );
+          const isPrimary = b.folderId === updated.id;
+          return isPrimary || folders.some((f) => f.id === updated.id)
+            ? {
+                ...b,
+                folders,
+                folderName: isPrimary ? updated.name : b.folderName,
+                folderIcon: isPrimary ? updated.icon : b.folderIcon,
+                folderColor: isPrimary ? updated.color : b.folderColor,
+              }
+            : b;
+        }),
       );
       void this.mobile.tapHaptic('light');
       this.showToast(`${updated.icon} Папка «${updated.name}» обновлена`);
@@ -394,11 +516,20 @@ export class ChatWorkspaceStore implements OnDestroy {
       await this.api.deleteFolder(folder.id);
       this.folders.update((prev) => prev.filter((f) => f.id !== folder.id));
       this.boards.update((prev) =>
-        prev.map((b) =>
-          b.folderId === folder.id
-            ? { ...b, folderId: null, folderName: null, folderIcon: null, folderColor: null }
-            : b,
-        ),
+        prev.map((b) => {
+          const nextIds = getBoardFolderIds(b).filter((id) => id !== folder.id);
+          const nextFolders = (b.folders ?? []).filter((f) => f.id !== folder.id);
+          const first = nextFolders[0] ?? null;
+          return {
+            ...b,
+            folderIds: nextIds,
+            folders: nextFolders,
+            folderId: first?.id ?? null,
+            folderName: first?.name ?? null,
+            folderIcon: first?.icon ?? null,
+            folderColor: first?.color ?? null,
+          };
+        }),
       );
       if (this.selectedFolderId() === folder.id) {
         this.selectFolder('ALL');
@@ -412,36 +543,146 @@ export class ChatWorkspaceStore implements OnDestroy {
     }
   }
 
-  async assignBoardFolder(board: BoardView, folderId: string | null): Promise<void> {
-    if ((board.folderId ?? null) === folderId) return;
+  openFolderModal(folderId: string): void {
+    this.folderModalId.set(folderId);
+    this.foldersManagerState.set({ open: true, folderId });
+    void this.mobile.tapHaptic('light');
+  }
+
+  openFoldersManager(folderId: string | null = null): void {
+    this.folderModalId.set(folderId);
+    this.foldersManagerState.set({ open: true, folderId });
+    void this.mobile.tapHaptic('light');
+  }
+
+  closeFolderModal(): void {
+    this.folderModalId.set(null);
+    this.foldersManagerState.set({ open: false, folderId: null });
+  }
+
+  async createFolderAndAssign(
+    input: CreateBoardFolderInput,
+    addSlugs: string[],
+  ): Promise<void> {
+    const created = await this.createFolder(input);
+    if (created && addSlugs.length > 0) {
+      await this.bulkAssignFolder(created, addSlugs, []);
+    }
+  }
+
+  async bulkAssignFolder(
+    folder: BoardFolderView,
+    addSlugs: string[],
+    removeSlugs: string[],
+  ): Promise<void> {
+    if ((!addSlugs.length && !removeSlugs.length) || this.savingFolder()) return;
+    this.savingFolder.set(true);
+    this.error.set(null);
+    try {
+      const boardBySlug = new Map(this.boards().map((b) => [b.slug, b]));
+      const updates: Promise<BoardView>[] = [];
+
+      for (const slug of addSlugs) {
+        const board = boardBySlug.get(slug);
+        if (!board) continue;
+        const nextIds = Array.from(new Set([...getBoardFolderIds(board), folder.id]));
+        updates.push(this.api.setBoardFolders(slug, nextIds));
+      }
+
+      for (const slug of removeSlugs) {
+        const board = boardBySlug.get(slug);
+        if (!board) continue;
+        const nextIds = getBoardFolderIds(board).filter((id) => id !== folder.id);
+        updates.push(this.api.setBoardFolders(slug, nextIds));
+      }
+
+      const results = await Promise.all(updates);
+      const updatedBySlug = new Map(results.map((b) => [b.slug, b]));
+      this.boards.update((prev) => prev.map((b) => updatedBySlug.get(b.slug) ?? b));
+      void this.mobile.tapHaptic('medium');
+      this.showToast(
+        `${folder.icon} «${folder.name}»: +${addSlugs.length} / −${removeSlugs.length} досок`,
+      );
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.savingFolder.set(false);
+    }
+  }
+
+  async toggleBoardFolder(board: BoardView, folderId: string | null): Promise<void> {
+    const prevIds = getBoardFolderIds(board);
+    const nextIds =
+      folderId === null
+        ? []
+        : prevIds.includes(folderId)
+          ? prevIds.filter((id) => id !== folderId)
+          : [...prevIds, folderId];
+    await this.setBoardFolders(board, nextIds, folderId);
+  }
+
+  async setBoardFolders(
+    board: BoardView,
+    folderIds: string[],
+    toggledFolderId: string | null = null,
+  ): Promise<void> {
+    const uniqueIds = Array.from(new Set(folderIds.map((id) => id.trim()).filter(Boolean)));
+    const prevIds = getBoardFolderIds(board);
+    if (uniqueIds.length === prevIds.length && uniqueIds.every((id, i) => id === prevIds[i])) {
+      return;
+    }
+
     const prevBoard = board;
-    const target = folderId ? this.folders().find((f) => f.id === folderId) ?? null : null;
+    const allFolders = this.folders();
+    const matchedFolders = uniqueIds
+      .map((id) => allFolders.find((f) => f.id === id))
+      .filter((f): f is BoardFolderView => Boolean(f))
+      .map((f) => ({ id: f.id, name: f.name, icon: f.icon, color: f.color }));
+    const first = matchedFolders[0] ?? null;
+
     this.boards.update((prev) =>
       prev.map((b) =>
         b.slug === board.slug
           ? {
               ...b,
-              folderId,
-              folderName: target?.name ?? null,
-              folderIcon: target?.icon ?? null,
-              folderColor: target?.color ?? null,
+              folderIds: uniqueIds,
+              folders: matchedFolders,
+              folderId: first?.id ?? null,
+              folderName: first?.name ?? null,
+              folderIcon: first?.icon ?? null,
+              folderColor: first?.color ?? null,
             }
           : b,
       ),
     );
+
     try {
-      const updated = await this.api.setBoardFolder(board.slug, folderId);
+      const updated = await this.api.setBoardFolders(board.slug, uniqueIds);
       this.boards.update((prev) => prev.map((b) => (b.slug === updated.slug ? updated : b)));
       void this.mobile.tapHaptic('light');
-      this.showToast(
-        target
-          ? `«${board.title}» → ${target.icon} ${target.name}`
-          : `«${board.title}» убрана из папки`,
-      );
+      const toggledFolder = toggledFolderId ? allFolders.find((f) => f.id === toggledFolderId) : null;
+      if (toggledFolder) {
+        const added = uniqueIds.includes(toggledFolder.id);
+        this.showToast(
+          added
+            ? `«${board.title}» добавлена в ${toggledFolder.icon} ${toggledFolder.name}`
+            : `«${board.title}» убрана из ${toggledFolder.icon} ${toggledFolder.name}`,
+        );
+      } else {
+        this.showToast(
+          matchedFolders.length
+            ? `«${board.title}» → ${matchedFolders.map((f) => `${f.icon} ${f.name}`).join(', ')}`
+            : `«${board.title}» убрана из всех папок`,
+        );
+      }
     } catch (err) {
       this.boards.update((prev) => prev.map((b) => (b.slug === board.slug ? prevBoard : b)));
       this.error.set(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  async assignBoardFolder(board: BoardView, folderId: string | null): Promise<void> {
+    await this.toggleBoardFolder(board, folderId);
   }
 
   async loadActors(): Promise<void> {
@@ -462,8 +703,12 @@ export class ChatWorkspaceStore implements OnDestroy {
   }
 
   async selectBoard(slug: string): Promise<void> {
+    const changed = this.activeSlug() !== slug;
     this.activeSlug.set(slug);
     this.activeTag.set(null);
+    if (changed) {
+      this.notes.set([]);
+    }
     this.writeStorage(LAST_BOARD_KEY, slug);
     await this.loadNotes(slug);
   }
@@ -487,6 +732,43 @@ export class ChatWorkspaceStore implements OnDestroy {
   setSelectedActor(actorId: string | null): void {
     this.selectedActorId.set(actorId);
     if (actorId) this.writeStorage(LAST_ACTOR_KEY, actorId);
+  }
+
+  requestAvatarCrop(file: File): Promise<File | null> {
+    const prev = this.cropperSession();
+    if (prev) prev.resolve(null);
+    return new Promise<File | null>((resolve) => {
+      this.cropperSession.set({ file, resolve });
+    });
+  }
+
+  confirmAvatarCrop(croppedFile: File): void {
+    const session = this.cropperSession();
+    if (!session) return;
+    this.cropperSession.set(null);
+    session.resolve(croppedFile);
+  }
+
+  cancelAvatarCrop(): void {
+    const session = this.cropperSession();
+    if (!session) return;
+    this.cropperSession.set(null);
+    session.resolve(null);
+  }
+
+  async uploadLogoImage(file: File): Promise<string | null> {
+    if (!file.size || this.uploadingLogo()) return null;
+    this.uploadingLogo.set(true);
+    this.error.set(null);
+    try {
+      const uploaded = await this.api.uploadMedia(file);
+      return uploaded.url;
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      this.uploadingLogo.set(false);
+    }
   }
 
   async uploadMediaFiles(files: FileList | File[]): Promise<void> {
@@ -697,6 +979,18 @@ export class ChatWorkspaceStore implements OnDestroy {
 
   toggleTagFilter(tag: string): void {
     this.activeTag.update((curr) => (curr === tag ? null : tag));
+  }
+
+  openLightbox(url: string, caption?: string | null): void {
+    this.lightboxImage.set({
+      url,
+      caption: caption?.trim() || 'Изображение',
+    });
+    void this.mobile.tapHaptic('light');
+  }
+
+  closeLightbox(): void {
+    this.lightboxImage.set(null);
   }
 
   ngOnDestroy(): void {

@@ -1,0 +1,215 @@
+<div
+  class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-5"
+  role="dialog"
+  aria-modal="true"
+  aria-label="Настройки приложения"
+  (click)="close.emit()"
+>
+  <div
+    class="chat-island flex max-h-[88dvh] w-full max-w-[500px] flex-col overflow-hidden shadow-2xl"
+    (click)="$event.stopPropagation()"
+  >
+    <!-- Header -->
+    <header class="chat-stage-head flex items-center justify-between gap-2 px-4 py-3">
+      <div class="flex items-center gap-2.5">
+        <span class="lemon-mascot-badge flex h-8 w-8 items-center justify-center rounded-xl text-sm">
+          ⚙️
+        </span>
+        <div>
+          <h2 class="font-display text-sm font-extrabold leading-tight">Настройки приложения</h2>
+          <p class="chat-muted text-[10.5px]">Telegram-раскладка папок, ширина и тема</p>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs font-bold"
+        aria-label="Закрыть настройки"
+        (click)="close.emit()"
+      >
+        ✕
+      </button>
+    </header>
+
+    <!-- Scrollable Body -->
+    <div class="scroll-thin min-h-0 flex-1 space-y-3.5 overflow-y-auto p-4">
+      <!-- 1. Telegram Folder Layout -->
+      <section class="folder-editor-card space-y-2.5 rounded-2xl p-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">📁 Папки (как в Telegram)</span>
+          <span class="board-folder-chip rounded-full px-2 py-0.5 text-[10px] font-bold">
+            {{ folderLayout() === 'rail' ? 'Боковая панель' : 'Вкладки сверху' }}
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            class="board-row flex flex-col items-start gap-1 rounded-xl p-2.5 text-left transition"
+            [class.board-row--active]="folderLayout() === 'rail'"
+            (click)="folderLayoutChange.emit('rail')"
+          >
+            <div class="flex w-full items-center justify-between text-xs font-extrabold">
+              <span>◧ Сбоку</span>
+              @if (folderLayout() === 'rail') {
+                <span>✓</span>
+              }
+            </div>
+            <span class="chat-muted text-[10.5px] leading-snug">
+              Вертикальная лента иконок слева от списка досок
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="board-row flex flex-col items-start gap-1 rounded-xl p-2.5 text-left transition"
+            [class.board-row--active]="folderLayout() === 'tabs'"
+            (click)="folderLayoutChange.emit('tabs')"
+          >
+            <div class="flex w-full items-center justify-between text-xs font-extrabold">
+              <span>⊟ В табах сверху</span>
+              @if (folderLayout() === 'tabs') {
+                <span>✓</span>
+              }
+            </div>
+            <span class="chat-muted text-[10.5px] leading-snug">
+              Показывать папки горизонтальными вкладками сверху
+            </span>
+          </button>
+        </div>
+
+        @if (folders().length > 0) {
+          <div class="border-t pt-2" style="border-color: var(--tc-divider)">
+            <span class="chat-muted mb-1.5 block text-[10px] font-bold uppercase tracking-wider">
+              Нажмите на папку для редактирования
+            </span>
+            <div class="flex flex-wrap gap-1">
+              @for (f of folders(); track f.id) {
+                <button
+                  type="button"
+                  class="folder-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold"
+                  (click)="editFolder.emit(f.id)"
+                >
+                  <span>{{ f.icon }}</span>
+                  <span>{{ f.name }}</span>
+                  <span class="opacity-65">✏️</span>
+                </button>
+              }
+            </div>
+          </div>
+        }
+      </section>
+
+      <!-- 2. Sidebar Width & Window Controls -->
+      @if (!mobileMode()) {
+        <section class="folder-editor-card space-y-2.5 rounded-2xl p-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">↔️ Ширина списка досок</span>
+            <span class="text-[11px] font-extrabold">{{ sidebarWidth() }} px</span>
+          </div>
+
+          <div class="flex items-center gap-2.5">
+            <input
+              type="range"
+              [min]="minWidth"
+              [max]="maxWidth"
+              [value]="sidebarWidth()"
+              class="flex-1 cursor-pointer accent-violet-500"
+              aria-label="Ширина панели досок"
+              (input)="onWidthSlider($event)"
+            />
+            <button
+              type="button"
+              class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11px] font-bold"
+              (click)="resetSidebarWidth.emit()"
+            >
+              Сбросить ({{ defaultWidth }})
+            </button>
+          </div>
+          <p class="chat-muted text-[10.5px]">
+            Также можно тянуть границу между списком досок и окном чата мышкой. Двойной клик по границе сбрасывает ширину.
+          </p>
+
+          <div class="flex flex-wrap gap-2 border-t pt-2" style="border-color: var(--tc-divider)">
+            @if (showPinButton()) {
+              <button
+                type="button"
+                class="folder-pill rounded-xl px-3 py-1.5 text-xs font-bold"
+                [class.folder-pill--active]="alwaysOnTop()"
+                (click)="toggleAlwaysOnTop.emit()"
+              >
+                📍 Поверх всех окон: {{ alwaysOnTop() ? 'вкл' : 'выкл' }}
+              </button>
+            }
+            <button
+              type="button"
+              class="folder-pill rounded-xl px-3 py-1.5 text-xs font-bold"
+              [class.folder-pill--active]="compact()"
+              (click)="toggleCompact.emit()"
+            >
+              {{ compact() ? '⤢ Выйти из Compact' : '⤡ Компактный режим' }}
+            </button>
+          </div>
+        </section>
+      }
+
+      <!-- 3. Theme (@lemon/themes) -->
+      <section class="folder-editor-card space-y-2 rounded-2xl p-3">
+        <span class="chat-muted block text-[10px] font-bold uppercase tracking-wider">🎨 Внешний вид</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="folder-pill rounded-xl px-3 py-1.5 text-xs font-bold"
+            [class.folder-pill--active]="palette() === 'atom'"
+            (click)="palette() !== 'atom' && togglePalette.emit()"
+          >
+            ⚛️ Lemon Atom
+          </button>
+          <button
+            type="button"
+            class="folder-pill rounded-xl px-3 py-1.5 text-xs font-bold"
+            [class.folder-pill--active]="palette() === 'slate'"
+            (click)="palette() !== 'slate' && togglePalette.emit()"
+          >
+            🪨 Lemon Slate
+          </button>
+          <button
+            type="button"
+            class="cartoon-pill-btn ml-auto rounded-xl px-3 py-1.5 text-xs font-bold"
+            (click)="toggleThemeMode.emit()"
+          >
+            {{ themeMode() === 'dark' ? '☀️ Светлая' : '🌙 Тёмная' }}
+          </button>
+        </div>
+      </section>
+
+      <!-- 4. Server Network -->
+      <section class="folder-editor-card space-y-2 rounded-2xl p-3">
+        <span class="chat-muted block text-[10px] font-bold uppercase tracking-wider">🌐 Сервер (Сеть)</span>
+        <div class="flex flex-wrap gap-1.5">
+          @for (opt of envOptions(); track opt.key) {
+            <button
+              type="button"
+              class="folder-pill rounded-xl px-3 py-1.5 text-xs font-bold"
+              [class.folder-pill--active]="opt.key === envKey()"
+              (click)="envChange.emit(opt.key)"
+            >
+              {{ opt.label }}
+            </button>
+          }
+        </div>
+      </section>
+    </div>
+
+    <!-- Footer -->
+    <footer class="chat-composer-wrap flex items-center justify-end px-4 py-2.5">
+      <button
+        type="button"
+        class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-4 py-1.5 text-xs font-bold"
+        (click)="close.emit()"
+      >
+        Готово
+      </button>
+    </footer>
+  </div>
+</div>

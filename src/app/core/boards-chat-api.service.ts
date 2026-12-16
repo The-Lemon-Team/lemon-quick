@@ -8,8 +8,10 @@ import {
   BoardNoteView,
   BoardView,
   CreateBoardFolderInput,
+  CreateBoardInput,
   CreateNoteInput,
   UpdateBoardFolderInput,
+  UpdateBoardInput,
   UpdateNoteInput,
 } from '@lemon/boards-sdk';
 import { EnvironmentService } from './environment.service';
@@ -40,6 +42,14 @@ export class BoardsChatApiService {
     return this.request<BoardView[]>('GET', '/boards', undefined, params);
   }
 
+  createBoard(input: CreateBoardInput): Promise<BoardView> {
+    return this.request<BoardView>('POST', '/boards', input);
+  }
+
+  updateBoard(slug: string, input: UpdateBoardInput): Promise<BoardView> {
+    return this.request<BoardView>('PATCH', `/boards/${encodeURIComponent(slug)}`, input);
+  }
+
   favoriteBoard(slug: string, favorite?: boolean): Promise<BoardView> {
     return this.request<BoardView>('PATCH', `/boards/${encodeURIComponent(slug)}/favorite`, {
       favorite,
@@ -49,6 +59,12 @@ export class BoardsChatApiService {
   setBoardFolder(slug: string, folderId: string | null): Promise<BoardView> {
     return this.request<BoardView>('PATCH', `/boards/${encodeURIComponent(slug)}/folder`, {
       folderId,
+    });
+  }
+
+  setBoardFolders(slug: string, folderIds: string[]): Promise<BoardView> {
+    return this.request<BoardView>('PATCH', `/boards/${encodeURIComponent(slug)}/folder`, {
+      folderIds,
     });
   }
 

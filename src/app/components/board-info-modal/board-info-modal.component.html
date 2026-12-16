@@ -1,0 +1,373 @@
+@let b = board();
+@let st = stats();
+
+<div
+  class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-5"
+  role="dialog"
+  aria-modal="true"
+  aria-label="Информация и настройки доски"
+  (click)="close.emit()"
+>
+  <div
+    class="chat-island flex max-h-[88dvh] w-full max-w-[540px] flex-col overflow-hidden shadow-2xl"
+    (click)="$event.stopPropagation()"
+  >
+    <!-- Telegram-style Top Bar -->
+    <header class="chat-stage-head flex items-center justify-between gap-2 px-4 py-3">
+      <div class="flex items-center gap-2">
+        <span class="text-sm font-extrabold">Информация о доске</span>
+        <span class="board-folder-chip rounded-full px-2 py-0.5 text-[10px] font-bold">
+          {{ boardModeLabel(b) }}
+        </span>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11px] font-bold"
+          [class.cartoon-pill-btn--active]="editMode()"
+          (click)="toggleEdit()"
+        >
+          {{ editMode() ? 'Готово' : '✏️ Изменить' }}
+        </button>
+        <button
+          type="button"
+          class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs font-bold"
+          aria-label="Закрыть окно"
+          (click)="close.emit()"
+        >
+          ✕
+        </button>
+      </div>
+    </header>
+
+    <!-- Scrollable Body -->
+    <div class="scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+      <!-- Hero Channel Identity + Logo Uploader -->
+      <section class="flex items-start gap-3.5">
+        <div class="relative shrink-0">
+          <div
+            class="board-avatar flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl text-3xl shadow-sm"
+            [style.background]="'linear-gradient(145deg, ' + previewAccent() + '34, ' + previewAccent() + '14)'"
+            [style.border]="'1.5px solid ' + previewAccent() + '66'"
+          >
+            @if (previewLogoUrl(); as logoSrc) {
+              <img [src]="logoSrc" [alt]="b.title" class="h-full w-full object-cover" />
+            } @else {
+              <span>{{ previewIcon() }}</span>
+            }
+          </div>
+
+          <label
+            class="cartoon-pill-btn cartoon-pill-btn--active absolute -bottom-1.5 -right-1.5 flex h-6 cursor-pointer items-center gap-0.5 rounded-full px-1.5 text-[10px] font-bold shadow-md"
+            [title]="uploadingLogo() ? 'Загрузка…' : 'Загрузить фото-лого доски'"
+          >
+            <span>{{ uploadingLogo() ? '⏳' : '📷' }}</span>
+            <input type="file" accept="image/*" class="hidden" [disabled]="uploadingLogo()" (change)="onLogoFileChange($event)" />
+          </label>
+        </div>
+
+        @if (!editMode()) {
+          <div class="min-w-0 flex-1">
+            <h2 class="font-display break-words text-[17px] font-extrabold leading-snug">
+              {{ b.title }}
+            </h2>
+            <p class="chat-muted mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed">
+              {{ b.description || 'Описание не указано — нажмите «Изменить», чтобы добавить.' }}
+            </p>
+            <div class="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+              @if (b.privacy === 'PRIVATE') {
+                <span class="privacy-badge--private rounded-full px-2 py-0.5">🔒 Приватная</span>
+              } @else {
+                <span class="privacy-badge--public rounded-full px-2 py-0.5">🌍 Публичная</span>
+              }
+              <span class="board-folder-chip rounded-full px-2 py-0.5">
+                {{ b.allowAgents ? '🤖 ИИ-агенты разрешены' : '🚫 Без ИИ-агентов' }}
+              </span>
+              @if (previewLogoUrl()) {
+                <button
+                  type="button"
+                  class="board-folder-chip rounded-full px-2 py-0.5 hover:opacity-80"
+                  title="Удалить фото-лого и вернуться к иконке"
+                  (click)="clearPhotoLogo()"
+                >
+                  ✕ Убрать фото-лого
+                </button>
+              }
+            </div>
+          </div>
+        } @else {
+          <div class="min-w-0 flex-1 space-y-2">
+            <input
+              type="text"
+              class="cartoon-search w-full rounded-xl px-3 py-1.5 text-sm font-bold outline-none"
+              placeholder="Название доски…"
+              [value]="draftTitle()"
+              (input)="onTitleInput($event)"
+              maxlength="120"
+            />
+            <textarea
+              rows="2"
+              class="cartoon-search w-full resize-none rounded-xl px-3 py-1.5 text-xs outline-none"
+              placeholder="Описание доски…"
+              [value]="draftDescription()"
+              (input)="onDescInput($event)"
+              maxlength="600"
+            ></textarea>
+
+            <!-- Logo Icon & Accent Picker -->
+            <div class="folder-editor-card space-y-2 rounded-xl p-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">Лого доски</span>
+                <div class="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    class="cartoon-search w-12 rounded-lg px-1.5 py-0.5 text-center text-xs font-bold outline-none"
+                    placeholder="🍋"
+                    [value]="draftIcon()"
+                    (input)="onIconInput($event)"
+                    maxlength="8"
+                    title="Свой эмодзи или буквы"
+                  />
+                  @if (draftLogoUrl()) {
+                    <button
+                      type="button"
+                      class="folder-pill rounded-lg px-2 py-0.5 text-[10px] font-bold"
+                      (click)="clearPhotoLogo()"
+                    >
+                      ✕ Фото
+                    </button>
+                  }
+                </div>
+              </div>
+
+              <div class="flex flex-wrap gap-1">
+                @for (ico of logoIconPresets; track ico) {
+                  <button
+                    type="button"
+                    class="cartoon-icon-btn h-6 w-6 rounded-lg text-xs"
+                    [class.cartoon-pill-btn--active]="draftIcon() === ico"
+                    (click)="draftIcon.set(ico)"
+                  >
+                    {{ ico }}
+                  </button>
+                }
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span class="chat-muted text-[10px] font-bold">Цвет:</span>
+                @for (clr of logoColorPresets; track clr) {
+                  <button
+                    type="button"
+                    class="h-4 w-4 rounded-full border-2 transition"
+                    [style.background]="clr"
+                    [class.scale-110]="draftAccent() === clr"
+                    [class.border-current]="draftAccent() === clr"
+                    [class.border-transparent]="draftAccent() !== clr"
+                    (click)="draftAccent.set(clr)"
+                  ></button>
+                }
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  class="folder-pill rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                  [class.folder-pill--active]="draftPrivacy() === 'PRIVATE'"
+                  (click)="draftPrivacy.set(draftPrivacy() === 'PRIVATE' ? 'PUBLIC' : 'PRIVATE')"
+                >
+                  {{ draftPrivacy() === 'PRIVATE' ? '🔒 Приватная' : '🌍 Публичная' }}
+                </button>
+                <button
+                  type="button"
+                  class="folder-pill rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                  [class.folder-pill--active]="draftAllowAgents()"
+                  (click)="draftAllowAgents.set(!draftAllowAgents())"
+                >
+                  {{ draftAllowAgents() ? '🤖 Агенты' : '🚫 Без ИИ' }}
+                </button>
+              </div>
+              <button
+                type="button"
+                class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-3 py-1 text-xs font-bold disabled:opacity-45"
+                [disabled]="saving() || !draftTitle().trim() || !hasChanges()"
+                (click)="submitSave()"
+              >
+                {{ saving() ? 'Сохраняем…' : 'Сохранить' }}
+              </button>
+            </div>
+          </div>
+        }
+      </section>
+
+      <!-- Multi-Folder Assignment (Telegram-style: board can belong to multiple folders) -->
+      <section class="folder-editor-card space-y-2 rounded-2xl p-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">📁 Папки (можно несколько)</span>
+          @if (assignedFolders().length > 0) {
+            <span class="text-[11px] font-bold">
+              {{ assignedFolders().length }} {{ assignedFolders().length === 1 ? 'папка' : 'папки' }}
+            </span>
+          } @else {
+            <span class="chat-muted text-[11px]">Без папки</span>
+          }
+        </div>
+        @if (folders().length > 0) {
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              class="folder-pill rounded-full px-2.5 py-1 text-[11px] font-bold"
+              [class.folder-pill--active]="boardFolderIds().length === 0"
+              (click)="pickFolder(null)"
+            >
+              📂 Без папок
+            </button>
+            @for (folder of folders(); track folder.id) {
+              @let active = isInFolder(folder.id);
+              <button
+                type="button"
+                class="folder-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold"
+                [class.folder-pill--active]="active"
+                [attr.aria-pressed]="active"
+                (click)="pickFolder(folder.id)"
+              >
+                @if (active) {
+                  <span>✓</span>
+                }
+                <span>{{ folder.icon }} {{ folder.name }}</span>
+              </button>
+            }
+          </div>
+        } @else {
+          <p class="chat-muted text-[11px]">
+            Папки ещё не созданы — создайте папку через меню в левой панели.
+          </p>
+        }
+      </section>
+
+      <!-- Channel Stats Grid -->
+      <section aria-label="Статистика канала">
+        <h3 class="chat-muted mb-2 text-[10px] font-bold uppercase tracking-wider">Статистика канала</h3>
+        <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div class="folder-editor-card rounded-2xl p-2.5 text-center">
+            <div class="text-base font-extrabold">{{ st.totalMessages }}</div>
+            <div class="chat-muted text-[10px] font-semibold">💬 Сообщений</div>
+          </div>
+          <div class="folder-editor-card rounded-2xl p-2.5 text-center">
+            <div class="text-base font-extrabold">{{ st.pinned }}</div>
+            <div class="chat-muted text-[10px] font-semibold">📌 Закреплено</div>
+          </div>
+          <div class="folder-editor-card rounded-2xl p-2.5 text-center">
+            <div class="text-base font-extrabold">
+              @if (st.todoItemsTotal > 0) {
+                {{ st.todoItemsDone }}/{{ st.todoItemsTotal }}
+              } @else {
+                {{ st.todoNotes }}
+              }
+            </div>
+            <div class="chat-muted text-[10px] font-semibold">☑️ TODO</div>
+          </div>
+          <div class="folder-editor-card rounded-2xl p-2.5 text-center">
+            <div class="text-base font-extrabold">{{ st.photosCount }}</div>
+            <div class="chat-muted text-[10px] font-semibold">📷 Фото</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Categories & Top Tags -->
+      @if (categories().length > 0 || topTags().length > 0) {
+        <section class="space-y-2.5">
+          <h3 class="chat-muted text-[10px] font-bold uppercase tracking-wider">Категории и теги</h3>
+
+          @if (categories().length > 0) {
+            <div class="flex flex-wrap gap-1.5">
+              @for (cat of categories(); track cat.style) {
+                <span class="board-folder-chip inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold">
+                  <span>{{ cat.icon }}</span>
+                  <span>{{ cat.label }}</span>
+                  <span class="opacity-75">· {{ cat.count }}</span>
+                </span>
+              }
+            </div>
+          }
+
+          @if (topTags().length > 0) {
+            <div class="flex flex-wrap gap-1.5">
+              @for (item of topTags(); track item.tag) {
+                <button
+                  type="button"
+                  class="quick-note-tag rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                  (click)="onTagClick(item.tag)"
+                >
+                  #{{ item.tag }} · {{ item.count }}
+                </button>
+              }
+            </div>
+          }
+        </section>
+      }
+
+      <!-- Participating Characters -->
+      @if (participants().length > 0) {
+        <section class="space-y-2">
+          <h3 class="chat-muted text-[10px] font-bold uppercase tracking-wider">
+            Персонажи участия ({{ participants().length }})
+          </h3>
+          <div class="space-y-1.5">
+            @for (actor of participants(); track actor.key) {
+              <div class="folder-editor-card flex items-center justify-between gap-2.5 rounded-xl px-2.5 py-1.5">
+                <div class="flex min-w-0 items-center gap-2">
+                  <lemon-actor-avatar
+                    [avatar]="actor.avatar"
+                    [imageUrl]="actor.imageUrl"
+                    [displayName]="actor.name"
+                    containerClass="w-7 h-7 rounded-full overflow-hidden shrink-0"
+                  />
+                  <div class="min-w-0">
+                    <div class="truncate text-xs font-extrabold">{{ actor.name }}</div>
+                    @if (actor.meta) {
+                      <div class="chat-muted truncate text-[10px]">{{ actor.meta }}</div>
+                    }
+                  </div>
+                </div>
+                <span class="board-count-badge shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold">
+                  {{ actor.count }}
+                </span>
+              </div>
+            }
+          </div>
+        </section>
+      }
+
+      <!-- Attached Photos Grid -->
+      <section class="space-y-2">
+        <h3 class="chat-muted text-[10px] font-bold uppercase tracking-wider">
+          Прикреплённые фото ({{ photos().length }})
+        </h3>
+        @if (photos().length > 0) {
+          <div class="grid grid-cols-3 gap-2 sm:grid-cols-4">
+            @for (photo of photos(); track photo.id) {
+              <button
+                type="button"
+                class="quick-media-thumb group relative aspect-square overflow-hidden rounded-xl"
+                [title]="photo.caption"
+                (click)="openPhoto.emit({ url: photo.fullUrl, caption: photo.caption })"
+              >
+                <img
+                  [src]="photo.thumbUrl"
+                  [alt]="photo.caption"
+                  loading="lazy"
+                  class="h-full w-full object-cover transition duration-150 group-hover:scale-105"
+                />
+              </button>
+            }
+          </div>
+        } @else {
+          <p class="chat-muted text-xs">В этой доске пока нет прикреплённых фото.</p>
+        }
+      </section>
+    </div>
+  </div>
+</div>

@@ -4,6 +4,7 @@ import {
   ElementRef,
   HostListener,
   OnDestroy,
+  computed,
   effect,
   inject,
   input,
@@ -11,7 +12,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { BoardActor, BoardView } from '@lemon/boards-sdk';
+import { BoardActor, BoardFolderRef, BoardView } from '@lemon/boards-sdk';
 import {
   ActorAvatarComponent,
   ChatComposerActor,
@@ -20,10 +21,16 @@ import {
 } from '@lemon/universe-ui';
 import { ThemeMode, ThemePaletteId } from '@lemon/themes';
 import {
+  resolveBoardAccent,
+  resolveBoardLogoIcon,
+  resolveBoardLogoUrl,
+} from '../../core/board-logo.utils';
+import {
   LightboxImage,
   QUICK_TAG_PRESETS,
   QuickNoteView,
 } from '../../core/chat-types';
+import { EnvironmentService } from '../../core/environment.service';
 import { MobileBridgeService } from '../../core/mobile-bridge.service';
 
 @Component({
@@ -35,6 +42,7 @@ import { MobileBridgeService } from '../../core/mobile-bridge.service';
 })
 export class ChatStageComponent implements OnDestroy {
   private readonly feedScroller = viewChild<ElementRef<HTMLDivElement>>('feedScroller');
+  private readonly env = inject(EnvironmentService);
   private readonly mobile = inject(MobileBridgeService);
 
   readonly quickTagPresets = QUICK_TAG_PRESETS;
@@ -59,6 +67,7 @@ export class ChatStageComponent implements OnDestroy {
   readonly themeMode = input<ThemeMode>('dark');
   readonly compact = input(false);
   readonly alwaysOnTop = input(false);
+  readonly showPinButton = input(false);
   readonly mobileMode = input(false);
   readonly pendingMedia = input<
     ReadonlyArray<{ id?: string; previewUrl: string; filename?: string | null }>
@@ -83,15 +92,103 @@ export class ChatStageComponent implements OnDestroy {
   readonly toggleCompact = output<void>();
   readonly toggleAlwaysOnTop = output<void>();
   readonly backToBoards = output<void>();
-  readonly uploadFiles = output<FileList>();
+  readonly uploadFiles = output<FileList | File[]>();
   readonly removeMedia = output<number>();
+  readonly openImage = output<LightboxImage>();
+  readonly openBoardInfo = output<void>();
+  readonly openAppSettings = output<void>();
 
   readonly editingNoteId = signal<string | null>(null);
   readonly editDraft = signal('');
-  readonly lightboxImage = signal<LightboxImage | null>(null);
+  readonly menuOpen = signal(false);
+  readonly boardPickerOpen = signal(false);
+  readonly compactBoardSearch = signal('');
+
+  readonly filteredCompactBoards = computed<BoardView[]>(() => {
+    const q = this.compactBoardSearch().trim().toLowerCase();
+    const list = this.boards();
+    if (!q) return list;
+    return list.filter(
+      (b) =>
+        b.title.toLowerCase().includes(q) ||
+        b.slug.toLowerCase().includes(q) ||
+        (b.description ?? '').toLowerCase().includes(q),
+    );
+  });
+
+  readonly activeBoardFolders = computed<BoardFolderRef[]>(() => {
+    const b = this.activeBoard();
+    if (!b) return [];
+    return this.boardFolders(b);
+  });
 
   private lastScrollKey = '';
   mobileSearchOpen = false;
+
+  @HostListener('document:click')
+  onDocumentClick(): void {
+    if (this.menuOpen()) {
+      this.menuOpen.set(false);
+    }
+    if (this.boardPickerOpen()) {
+      this.boardPickerOpen.set(false);
+    }
+  }
+
+  toggleMenu(event: Event): void {
+    event.stopPropagation();
+    this.boardPickerOpen.set(false);
+    this.menuOpen.update((v) => !v);
+  }
+
+  closeMenu(): void {
+    this.menuOpen.set(false);
+  }
+
+  toggleBoardPicker(event: Event): void {
+    event.stopPropagation();
+    this.menuOpen.set(false);
+    this.boardPickerOpen.update((v) => {
+      if (!v) this.compactBoardSearch.set('');
+      return !v;
+    });
+  }
+
+  onCompactSearchInput(event: Event): void {
+    this.compactBoardSearch.set((event.target as HTMLInputElement).value);
+  }
+
+  selectCompactBoard(slug: string): void {
+    this.boardPickerOpen.set(false);
+    this.selectBoard.emit(slug);
+  }
+
+  boardLogoUrl(board: BoardView): string | null {
+    return resolveBoardLogoUrl(board, this.env.boardsApiBase(), this.env.mediaApiBase());
+  }
+
+  boardLogoIcon(board: BoardView): string {
+    return resolveBoardLogoIcon(board);
+  }
+
+  boardAccent(board: BoardView): string {
+    return resolveBoardAccent(board);
+  }
+
+  boardFolders(board: BoardView): BoardFolderRef[] {
+    if (Array.isArray(board.folders) && board.folders.length > 0) return board.folders;
+    if (board.folderId && board.folderName) {
+      return [
+        {
+          id: board.folderId,
+          name: board.folderName,
+          icon: board.folderIcon || '📁',
+          color: board.folderColor || '#7c3aed',
+        },
+      ];
+    }
+    return [];
+  }
 
   constructor() {
     effect(() => {
@@ -106,10 +203,6 @@ export class ChatStageComponent implements OnDestroy {
     });
 
     this.mobile.registerBackHandler(() => {
-      if (this.lightboxImage()) {
-        this.closeLightbox();
-        return true;
-      }
       if (this.editingNoteId()) {
         this.cancelEdit();
         return true;
@@ -129,13 +222,46 @@ export class ChatStageComponent implements OnDestroy {
 
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
-    if (this.lightboxImage()) {
-      this.closeLightbox();
-      return;
-    }
     if (this.editingNoteId()) {
       this.cancelEdit();
     }
+  }
+
+  @HostListener('document:paste', ['$event'])
+  onDocumentPaste(event: ClipboardEvent): void {
+    if (!this.activeBoard() || this.uploadingMedia()) return;
+    const clipboard = event.clipboardData;
+    if (!clipboard) return;
+
+    const images: File[] = [];
+    const items = clipboard.items ? Array.from(clipboard.items) : [];
+    for (const item of items) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file && file.size > 0) images.push(this.normalizePastedImage(file));
+      }
+    }
+
+    if (!images.length && clipboard.files?.length) {
+      for (const file of Array.from(clipboard.files)) {
+        if (file.type.startsWith('image/') && file.size > 0) {
+          images.push(this.normalizePastedImage(file));
+        }
+      }
+    }
+
+    if (!images.length) return;
+    event.preventDefault();
+    this.uploadFiles.emit(images);
+  }
+
+  private normalizePastedImage(file: File): File {
+    const ext = (file.type.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '') || 'png';
+    const name =
+      file.name && file.name !== 'image.png'
+        ? file.name
+        : `screenshot-${Date.now()}.${ext}`;
+    return new File([file], name, { type: file.type || 'image/png' });
   }
 
   shortHeroName(actor: BoardActor): string {
@@ -162,7 +288,10 @@ export class ChatStageComponent implements OnDestroy {
   }
 
   onEditInput(event: Event): void {
-    this.editDraft.set((event.target as HTMLTextAreaElement).value);
+    const el = event.target as HTMLTextAreaElement;
+    this.editDraft.set(el.value);
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 56), 240)}px`;
   }
 
   onEditKeydown(event: KeyboardEvent, noteId: string): void {
@@ -186,15 +315,10 @@ export class ChatStageComponent implements OnDestroy {
   }
 
   openLightbox(url: string, caption?: string | null): void {
-    this.lightboxImage.set({
+    this.openImage.emit({
       url,
       caption: caption?.trim() || 'Изображение',
     });
-    void this.mobile.tapHaptic('light');
-  }
-
-  closeLightbox(): void {
-    this.lightboxImage.set(null);
   }
 
   openExternal(url: string, event?: Event): void {

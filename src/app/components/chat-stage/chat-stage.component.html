@@ -3,8 +3,8 @@
   [class.mobile-flat-panel]="mobileMode()"
   aria-label="Чат доски"
 >
-  <!-- Header -->
-  <header class="chat-stage-head flex items-center justify-between gap-2 px-3 py-2.5">
+  <!-- Header (Telegram-clean top bar + overflow menu) -->
+  <header class="chat-stage-head relative flex items-center justify-between gap-2 px-3 py-2.5">
     <div class="flex min-w-0 flex-1 items-center gap-2">
       @if (mobileMode()) {
         <button
@@ -19,70 +19,177 @@
       }
 
       @if (compact() && !mobileMode()) {
-        <select
-          class="compact-board-select min-w-0 max-w-[210px] truncate rounded-2xl px-3 py-1.5 text-xs font-extrabold outline-none"
-          [value]="activeBoard()?.slug ?? ''"
-          aria-label="Выбрать доску"
-          (change)="onBoardDropdownChange($event)"
-        >
-          @for (board of boards(); track board.slug) {
-            <option [value]="board.slug" [selected]="board.slug === activeBoard()?.slug">
-              {{ board.title }} ({{ board.notesCount }})
-            </option>
+        <div class="relative min-w-0 max-w-[235px]">
+          <button
+            type="button"
+            class="compact-board-select flex w-full items-center gap-2 rounded-2xl px-2 py-1 text-left text-xs font-extrabold outline-none"
+            [class.cartoon-pill-btn--active]="boardPickerOpen()"
+            aria-label="Выбрать доску"
+            [attr.aria-expanded]="boardPickerOpen()"
+            (click)="toggleBoardPicker($event)"
+          >
+            @if (activeBoard(); as board) {
+              @let logoSrc = boardLogoUrl(board);
+              @let accent = boardAccent(board);
+              <span
+                class="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-lg text-xs"
+                [style.background]="'linear-gradient(145deg, ' + accent + '36, ' + accent + '14)'"
+                [style.border]="'1px solid ' + accent + '66'"
+              >
+                @if (logoSrc) {
+                  <img [src]="logoSrc" [alt]="board.title" class="h-full w-full object-cover" />
+                } @else {
+                  <span>{{ boardLogoIcon(board) }}</span>
+                }
+              </span>
+              <span class="min-w-0 flex-1 truncate">{{ board.title }}</span>
+              <span class="shrink-0 text-[10px] opacity-75">▾</span>
+            } @else {
+              <span class="px-1">Выберите доску ▾</span>
+            }
+          </button>
+
+          @if (boardPickerOpen()) {
+            <div
+              class="header-menu-popover absolute left-0 top-full z-30 mt-1.5 flex w-72 flex-col gap-2 rounded-2xl p-2.5"
+              role="listbox"
+              aria-label="Переключить доску"
+              (click)="$event.stopPropagation()"
+            >
+              <label class="cartoon-search flex items-center gap-1.5 rounded-xl px-2.5 py-1.5">
+                <span class="text-xs opacity-70" aria-hidden="true">🔍</span>
+                <input
+                  type="search"
+                  class="w-full bg-transparent text-xs outline-none placeholder:opacity-60"
+                  placeholder="Найти доску…"
+                  [value]="compactBoardSearch()"
+                  (input)="onCompactSearchInput($event)"
+                />
+              </label>
+
+              <div class="scroll-thin max-h-[320px] space-y-1 overflow-y-auto pr-0.5">
+                @for (b of filteredCompactBoards(); track b.slug) {
+                  @let bLogo = boardLogoUrl(b);
+                  @let bAccent = boardAccent(b);
+                  <button
+                    type="button"
+                    role="option"
+                    class="board-row flex w-full items-center gap-2.5 rounded-xl p-2 text-left"
+                    [class.board-row--active]="b.slug === activeBoard()?.slug"
+                    [attr.aria-selected]="b.slug === activeBoard()?.slug"
+                    (click)="selectCompactBoard(b.slug)"
+                  >
+                    <span
+                      class="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl text-base"
+                      [style.background]="'linear-gradient(145deg, ' + bAccent + '36, ' + bAccent + '14)'"
+                      [style.border]="'1.5px solid ' + (b.slug === activeBoard()?.slug ? bAccent : bAccent + '55')"
+                    >
+                      @if (bLogo) {
+                        <img [src]="bLogo" [alt]="b.title" class="h-full w-full object-cover" />
+                      } @else {
+                        <span>{{ boardLogoIcon(b) }}</span>
+                      }
+                    </span>
+
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-1">
+                        <span class="truncate text-xs font-bold">{{ b.title }}</span>
+                        @if (b.privacy === 'PRIVATE') {
+                          <span class="text-[10px]">🔒</span>
+                        }
+                        @if (b.isFavorite) {
+                          <span class="text-[10px] text-amber-400">★</span>
+                        }
+                      </div>
+                      <div class="mt-0.5 flex flex-wrap items-center gap-1 text-[10px]">
+                        @for (bf of boardFolders(b).slice(0, 2); track bf.id) {
+                          <span
+                            class="rounded-md px-1.5 py-0.2 text-[9px] font-bold"
+                            [style.background]="bf.color + '20'"
+                            [style.color]="bf.color"
+                          >
+                            {{ bf.icon }} {{ bf.name }}
+                          </span>
+                        }
+                      </div>
+                    </div>
+
+                    <span class="board-count-badge shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold">
+                      {{ b.notesCount }}
+                    </span>
+                  </button>
+                } @empty {
+                  <div class="chat-muted py-4 text-center text-xs">Досок не найдено</div>
+                }
+              </div>
+            </div>
           }
-        </select>
+        </div>
       } @else {
         @if (activeBoard(); as board) {
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5">
-              <h2 class="font-display truncate text-[15px] font-extrabold tracking-tight">
-                {{ board.title }}
-              </h2>
-              @if (!mobileMode()) {
-                @if (board.folderName) {
-                  <span class="board-folder-chip rounded-full px-2 py-0.5 text-[10px] font-bold">
-                    {{ board.folderIcon || '📁' }} {{ board.folderName }}
-                  </span>
-                }
-                @if (board.privacy === 'PRIVATE') {
-                  <span class="privacy-badge--private rounded-full px-2 py-0.5 text-[10px] font-bold">
-                    🔒 Приватная
-                  </span>
-                } @else {
-                  <span class="privacy-badge--public rounded-full px-2 py-0.5 text-[10px] font-bold">
-                    ● Публичная
-                  </span>
-                }
+          @let logoSrc = boardLogoUrl(board);
+          @let accent = boardAccent(board);
+          <button
+            type="button"
+            class="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1.5 py-0.5 text-left transition hover:bg-black/5"
+            title="Лого, информация о доске и папки"
+            (click)="openBoardInfo.emit()"
+          >
+            <div
+              class="board-avatar flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl text-base"
+              [style.background]="'linear-gradient(145deg, ' + accent + '36, ' + accent + '14)'"
+              [style.border]="'1.5px solid ' + accent + '66'"
+            >
+              @if (logoSrc) {
+                <img [src]="logoSrc" [alt]="board.title" class="h-full w-full object-cover" />
+              } @else {
+                <span>{{ boardLogoIcon(board) }}</span>
               }
             </div>
-            <p class="chat-muted mt-0.5 truncate text-[11px]">
-              {{ board.notesCount }} сообщ. · {{ pinnedCount() }} закрепл.
-              @if (!mobileMode() && board.description) {
-                · {{ board.description }}
-              }
-            </p>
-          </div>
+
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <h2 class="font-display truncate text-[15px] font-extrabold tracking-tight">
+                  {{ board.title }}
+                </h2>
+                @if (!mobileMode()) {
+                  @for (bf of activeBoardFolders().slice(0, 2); track bf.id) {
+                    <span
+                      class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold"
+                      [style.background]="bf.color + '20'"
+                      [style.color]="bf.color"
+                    >
+                      {{ bf.icon }} {{ bf.name }}
+                    </span>
+                  }
+                  @if (activeBoardFolders().length > 2) {
+                    <span class="board-folder-chip shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold">
+                      +{{ activeBoardFolders().length - 2 }}
+                    </span>
+                  }
+                  @if (board.privacy === 'PRIVATE') {
+                    <span class="privacy-badge--private shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold" title="Приватная доска">
+                      🔒
+                    </span>
+                  }
+                }
+              </div>
+              <p class="chat-muted mt-0.5 truncate text-[11px]">
+                {{ board.notesCount }} сообщ. · {{ pinnedCount() }} закрепл.
+                @if (!mobileMode() && board.description) {
+                  · {{ board.description }}
+                }
+              </p>
+            </div>
+          </button>
         } @else {
           <h2 class="font-display text-sm font-extrabold">Выберите доску</h2>
         }
       }
     </div>
 
-    <!-- Window & View Controls -->
-    <div class="flex shrink-0 items-center gap-1.5">
-      @if (mobileMode()) {
-        <button
-          type="button"
-          class="cartoon-icon-btn h-8 w-8 rounded-xl text-xs"
-          [class.cartoon-pill-btn--active]="mobileSearchOpen || !!messageSearch()"
-          title="Поиск в чате"
-          aria-label="Поиск в чате"
-          (click)="toggleMobileSearch()"
-        >
-          🔎
-        </button>
-      }
-
+    <!-- Clean Right Controls + Overflow Menu -->
+    <div class="flex shrink-0 items-center gap-1">
       <button
         type="button"
         class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
@@ -93,61 +200,125 @@
         📌 {{ pinnedCount() }}
       </button>
 
-      <!-- @lemon/themes Palette + Mode Switch -->
-      <div class="theme-switch-group inline-flex items-center rounded-xl p-0.5">
-        <button
-          type="button"
-          class="theme-switch-btn rounded-lg px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide"
-          [title]="palette() === 'atom' ? 'Палитра: Lemon Atom (нажмите для Slate)' : 'Палитра: Lemon Slate (нажмите для Atom)'"
-          aria-label="Переключить палитру темы"
-          (click)="togglePalette.emit()"
-        >
-          {{ palette() === 'atom' ? 'Atom' : 'Slate' }}
-        </button>
-        <button
-          type="button"
-          class="theme-switch-btn flex items-center justify-center rounded-lg text-xs"
-          [class]="mobileMode() ? 'h-7 w-7' : 'h-6 w-6'"
-          [title]="themeMode() === 'dark' ? 'Переключить на светлую тему' : 'Переключить на тёмную тему'"
-          aria-label="Переключить светлый/тёмный режим"
-          (click)="toggleThemeMode.emit()"
-        >
-          {{ themeMode() === 'dark' ? '☀️' : '🌙' }}
-        </button>
-      </div>
-
-      @if (!mobileMode()) {
-        <button
-          type="button"
-          class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
-          [class.cartoon-pill-btn--active]="compact()"
-          title="Переключить компактный режим (Compact View)"
-          (click)="toggleCompact.emit()"
-        >
-          {{ compact() ? '⤢ 2 кол.' : '⤡ Compact' }}
-        </button>
-
+      @if (compact() && (showPinButton() || !mobileMode())) {
         <button
           type="button"
           class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs"
           [class.cartoon-pill-btn--active]="alwaysOnTop()"
           title="Поверх всех окон (Tauri)"
+          aria-label="Поверх всех окон"
           (click)="toggleAlwaysOnTop.emit()"
         >
           📍
         </button>
-      } @else {
+      }
+
+      @if (!mobileMode() || compact()) {
         <button
           type="button"
-          class="cartoon-icon-btn h-8 w-8 rounded-xl text-xs"
-          title="Обновить сообщения"
-          aria-label="Обновить сообщения"
-          (click)="refresh.emit()"
+          class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
+          [class.cartoon-pill-btn--active]="compact()"
+          [title]="compact() ? 'Вернуть 2 колонки' : 'Компактный режим'"
+          (click)="toggleCompact.emit()"
         >
-          ↻
+          {{ compact() ? '⤢ 2 кол.' : '⤡' }}
         </button>
       }
+
+      <button
+        type="button"
+        class="cartoon-icon-btn rounded-xl text-sm font-extrabold"
+        [class]="mobileMode() ? 'h-8 w-8' : 'h-7 w-7'"
+        [class.cartoon-pill-btn--active]="menuOpen()"
+        title="Меню доски и вида"
+        aria-label="Меню чата"
+        [attr.aria-expanded]="menuOpen()"
+        (click)="toggleMenu($event)"
+      >
+        ⋯
+      </button>
     </div>
+
+    @if (menuOpen()) {
+      <div
+        class="header-menu-popover absolute right-3 top-full z-30 mt-1 w-60 space-y-1.5 rounded-2xl p-2.5"
+        role="menu"
+        (click)="$event.stopPropagation()"
+      >
+        @if (activeBoard()) {
+          <button
+            type="button"
+            class="header-menu-item flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
+            (click)="openBoardInfo.emit(); closeMenu()"
+          >
+            <span>ℹ️</span>
+            <span>Информация и папки доски</span>
+          </button>
+        }
+
+        <button
+          type="button"
+          class="header-menu-item flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
+          (click)="openAppSettings.emit(); closeMenu()"
+        >
+          <span>⚙️</span>
+          <span>Настройки приложения</span>
+        </button>
+
+        @if (mobileMode()) {
+          <button
+            type="button"
+            class="header-menu-item flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
+            (click)="toggleMobileSearch(); closeMenu()"
+          >
+            <span class="flex items-center gap-2"><span>🔎</span><span>Поиск в чате</span></span>
+            @if (mobileSearchOpen || messageSearch()) {
+              <span class="text-[10px] opacity-75">вкл</span>
+            }
+          </button>
+        }
+
+        @if (showPinButton() || !mobileMode()) {
+          <button
+            type="button"
+            class="header-menu-item flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
+            (click)="toggleAlwaysOnTop.emit(); closeMenu()"
+          >
+            <span class="flex items-center gap-2"><span>📍</span><span>Поверх всех окон</span></span>
+            <span class="text-[10px] opacity-75">{{ alwaysOnTop() ? 'вкл' : 'выкл' }}</span>
+          </button>
+        }
+
+        <div class="flex items-center justify-between gap-2 border-t px-1 pt-2" style="border-color: var(--tc-divider)">
+          <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">Тема</span>
+          <div class="theme-switch-group inline-flex items-center rounded-xl p-0.5">
+            <button
+              type="button"
+              class="theme-switch-btn rounded-lg px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide"
+              (click)="togglePalette.emit()"
+            >
+              {{ palette() === 'atom' ? 'Atom' : 'Slate' }}
+            </button>
+            <button
+              type="button"
+              class="theme-switch-btn flex h-6 w-6 items-center justify-center rounded-lg text-xs"
+              (click)="toggleThemeMode.emit()"
+            >
+              {{ themeMode() === 'dark' ? '☀️' : '🌙' }}
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="header-menu-item flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
+          (click)="refresh.emit(); closeMenu()"
+        >
+          <span>↻</span>
+          <span>Обновить сообщения</span>
+        </button>
+      </div>
+    }
   </header>
 
   <!-- Sub-bar: Message Search & Active Tag Filter -->
@@ -188,10 +359,27 @@
     </div>
   }
 
-  <!-- Feed -->
+  <!-- Feed (Gemini-style centered readable column that compresses cleanly on narrow windows) -->
   <div #feedScroller class="scroll-thin chat-feed-surface chat-feed-vars min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+    <div class="mx-auto flex w-full max-w-[820px] min-w-0 flex-col gap-2">
     @if (loading() && !quickNotes().length) {
-      <div class="chat-muted py-6 text-center text-xs font-semibold">Загружаем сообщения…</div>
+      <div class="flex flex-col gap-2.5 py-1" aria-label="Загружаем сообщения">
+        @for (item of [1, 2, 3, 4]; track item) {
+          <div class="quick-note-card animate-pulse rounded-2xl px-3 py-3">
+            <div class="flex items-center gap-2">
+              <div class="h-7 w-7 shrink-0 rounded-full bg-current opacity-15"></div>
+              <div class="flex-1 space-y-1.5">
+                <div class="h-3 w-28 rounded bg-current opacity-15"></div>
+                <div class="h-2 w-16 rounded bg-current opacity-10"></div>
+              </div>
+            </div>
+            <div class="mt-2.5 space-y-1.5">
+              <div class="h-3 w-11/12 rounded bg-current opacity-10"></div>
+              <div class="h-3 w-2/3 rounded bg-current opacity-10"></div>
+            </div>
+          </div>
+        }
+      </div>
     } @else if (!quickNotes().length) {
       <div class="flex flex-col items-center justify-center py-12 text-center">
         <span class="text-3xl">🪐</span>
@@ -401,10 +589,12 @@
         }
       </div>
     }
+    </div>
   </div>
 
-  <!-- Composer Area -->
+  <!-- Composer Area (Gemini-style centered auto-expanding prompt container) -->
   <footer class="chat-composer-wrap chat-feed-vars px-3 pb-safe-composer pt-2">
+    <div class="mx-auto w-full max-w-[820px] min-w-0">
     <!-- Quick Tag Chips -->
     <div class="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Быстрые теги">
       @for (preset of quickTagPresets; track preset.tag) {
@@ -500,56 +690,18 @@
       [actors]="actors()"
       [actorId]="selectedActorId()"
       [busy]="sending() || uploadingMedia() || !activeBoard()"
-      [placeholder]="todoMode() ? 'Пункты чек-листа (каждая строка — отдельный пункт)…' : 'Написать в чат доски…'"
+      [enterToSend]="true"
+      [allowEmptyText]="pendingMedia().length > 0"
+      [autoResize]="true"
+      [minInputHeight]="42"
+      [maxInputHeight]="compact() || mobileMode() ? 150 : 220"
+      [placeholder]="todoMode() ? 'Пункты чек-листа (Ctrl+Enter — новая строка)…' : 'Написать в чат доски…'"
       tagsPlaceholder="#теги через запятую"
-      [hint]="mobileMode() ? '' : 'Ctrl+Enter — отправить'"
+      [hint]="mobileMode() || compact() ? '' : 'Enter — отправить · Ctrl+Enter — новая строка · Ctrl+V — скриншот'"
       [sendLabel]="todoMode() ? '☑️ В TODO' : 'В чат'"
       (send)="send.emit($event)"
       (actorChange)="actorChange.emit($event)"
     />
-  </footer>
-
-  <!-- Full-Screen Image Lightbox -->
-  @if (lightboxImage(); as lb) {
-    <div
-      class="quick-lightbox fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Просмотр изображения"
-      (click)="closeLightbox()"
-    >
-      <div
-        class="flex w-full max-w-2xl items-center justify-between gap-2 pb-3 text-white"
-        (click)="$event.stopPropagation()"
-      >
-        <span class="truncate text-xs font-bold">{{ lb.caption }}</span>
-        <div class="flex shrink-0 items-center gap-2">
-          <a
-            [href]="lb.url"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/25"
-            (click)="openExternal(lb.url, $event)"
-          >
-            ↗ Оригинал
-          </a>
-          <button
-            type="button"
-            class="flex h-8 w-8 items-center justify-center rounded-xl bg-white/15 text-sm font-bold text-white hover:bg-white/25"
-            aria-label="Закрыть Lightbox"
-            (click)="closeLightbox()"
-          >
-            ✕
-          </button>
-        </div>
-      </div>
-
-      <img
-        [src]="lb.url"
-        [alt]="lb.caption"
-        class="max-h-[78vh] max-w-full rounded-2xl object-contain shadow-2xl"
-        (click)="$event.stopPropagation()"
-      />
     </div>
-  }
+  </footer>
 </section>

@@ -1,0 +1,170 @@
+<div
+  class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-md sm:p-5"
+  role="dialog"
+  aria-modal="true"
+  aria-label="Кадрирование аватара доски"
+  (click)="cancel.emit()"
+>
+  <div
+    class="chat-island flex w-full max-w-[380px] flex-col overflow-hidden shadow-2xl"
+    (click)="$event.stopPropagation()"
+  >
+    <!-- Header -->
+    <header class="chat-stage-head flex items-center justify-between gap-2 px-4 py-3">
+      <div>
+        <h2 class="font-display text-sm font-extrabold leading-tight">Аватар доски</h2>
+        <p class="chat-muted text-[10.5px]">Перетащите и масштабируйте фото</p>
+      </div>
+      <button
+        type="button"
+        class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs font-bold"
+        aria-label="Отменить кадрирование"
+        (click)="cancel.emit()"
+      >
+        ✕
+      </button>
+    </header>
+
+    <!-- Telegram-style Crop Stage -->
+    <div class="flex flex-col items-center gap-3.5 px-4 py-4">
+      <div
+        class="tg-cropper-stage relative select-none overflow-hidden rounded-2xl bg-black/90 shadow-inner"
+        [style.width.px]="stageSize"
+        [style.height.px]="stageSize"
+        [class.cursor-grab]="ready() && !dragging()"
+        [class.cursor-grabbing]="dragging()"
+        (pointerdown)="onPointerDown($event)"
+        (wheel)="onStageWheel($event)"
+      >
+        @if (objectUrl(); as src) {
+          <img
+            #sourceImage
+            [src]="src"
+            alt="Обрезка аватара"
+            draggable="false"
+            class="pointer-events-none absolute left-1/2 top-1/2 max-w-none select-none"
+            [style.width.px]="ready() ? imgWidthPx() : null"
+            [style.height.px]="ready() ? imgHeightPx() : null"
+            [style.transform]="imageTransform()"
+            (load)="onImageLoad($event)"
+          />
+        }
+
+        <!-- Telegram Circular Vignette Cutout -->
+        <div
+          class="pointer-events-none absolute inset-0 rounded-full"
+          style="box-shadow: 0 0 0 9999px rgba(8, 12, 22, 0.58), inset 0 0 0 1.5px rgba(255, 255, 255, 0.72);"
+          aria-hidden="true"
+        ></div>
+
+        <!-- Subtle rule-of-thirds / rounded avatar hint when dragging -->
+        @if (dragging()) {
+          <div
+            class="pointer-events-none absolute inset-0 rounded-2xl border border-dashed border-white/35"
+            aria-hidden="true"
+          ></div>
+        }
+      </div>
+
+      <!-- Zoom + Rotate Controls -->
+      <div class="w-full space-y-2.5">
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            class="cartoon-icon-btn h-7 w-7 shrink-0 rounded-lg text-sm font-bold"
+            aria-label="Уменьшить"
+            [disabled]="!ready() || zoom() <= 1"
+            (click)="stepZoom(-0.2)"
+          >
+            −
+          </button>
+
+          <input
+            type="range"
+            min="1"
+            max="4"
+            step="0.02"
+            [value]="zoom()"
+            [disabled]="!ready()"
+            class="flex-1 cursor-pointer accent-violet-500"
+            aria-label="Масштаб"
+            (input)="onZoomSlider($event)"
+          />
+
+          <button
+            type="button"
+            class="cartoon-icon-btn h-7 w-7 shrink-0 rounded-lg text-sm font-bold"
+            aria-label="Увеличить"
+            [disabled]="!ready() || zoom() >= 4"
+            (click)="stepZoom(0.2)"
+          >
+            +
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <!-- Mini Live Avatar Preview -->
+            <div
+              class="relative h-10 w-10 shrink-0 overflow-hidden rounded-2xl border border-white/25 bg-black/50"
+              title="Превью иконки в списке досок"
+            >
+              @if (objectUrl(); as src) {
+                <img
+                  [src]="src"
+                  alt=""
+                  class="pointer-events-none absolute left-1/2 top-1/2 max-w-none select-none"
+                  [style.width.px]="ready() ? miniImgWidthPx() : null"
+                  [style.height.px]="ready() ? miniImgHeightPx() : null"
+                  [style.transform]="miniImageTransform()"
+                />
+              }
+            </div>
+            <span class="chat-muted text-[11px] font-bold">{{ (zoom() * 100).toFixed(0) }}%</span>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11px] font-bold"
+              title="Повернуть на 90°"
+              [disabled]="!ready()"
+              (click)="rotateRight()"
+            >
+              ↻ 90°
+            </button>
+            <button
+              type="button"
+              class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11px] font-bold"
+              title="Сбросить"
+              [disabled]="!ready()"
+              (click)="resetCrop()"
+            >
+              Сброс
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="chat-composer-wrap flex items-center justify-end gap-2 px-4 py-3">
+      <button
+        type="button"
+        class="cartoon-pill-btn rounded-xl px-3.5 py-1.5 text-xs font-bold"
+        [disabled]="exporting()"
+        (click)="cancel.emit()"
+      >
+        Отмена
+      </button>
+      <button
+        type="button"
+        class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-4 py-1.5 text-xs font-bold disabled:opacity-45"
+        [disabled]="!ready() || exporting()"
+        (click)="applyCrop()"
+      >
+        {{ exporting() ? 'Сохраняем…' : '✓ Готово' }}
+      </button>
+    </footer>
+  </div>
+</div>

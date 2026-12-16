@@ -1,0 +1,238 @@
+@let f = folder();
+@let delta = membershipDelta();
+
+<div
+  class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-5"
+  role="dialog"
+  aria-modal="true"
+  aria-label="Редактирование папки и массовое добавление досок"
+  (click)="close.emit()"
+>
+  <div
+    class="chat-island flex max-h-[88dvh] w-full max-w-[540px] flex-col overflow-hidden shadow-2xl"
+    (click)="$event.stopPropagation()"
+  >
+    <!-- Header -->
+    <header class="chat-stage-head flex items-center justify-between gap-2 px-4 py-3">
+      <div class="flex min-w-0 items-center gap-2">
+        <span
+          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-base"
+          [style.background]="draftColor() + '24'"
+          [style.border]="'1px solid ' + draftColor() + '66'"
+        >
+          {{ draftIcon() }}
+        </span>
+        <div class="min-w-0">
+          <h2 class="truncate text-sm font-extrabold">Редактировать папку</h2>
+          <p class="chat-muted truncate text-[10.5px]">
+            Выбрано досок: {{ selectedSlugs().size }}
+            @if (delta.addSlugs.length > 0 || delta.removeSlugs.length > 0) {
+              · +{{ delta.addSlugs.length }} / −{{ delta.removeSlugs.length }}
+            }
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11px] font-bold text-rose-400"
+          [disabled]="saving()"
+          title="Удалить папку (доски внутри сохранятся)"
+          (click)="onDelete()"
+        >
+          🗑️ Удалить
+        </button>
+        <button
+          type="button"
+          class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs font-bold"
+          aria-label="Закрыть окно"
+          (click)="close.emit()"
+        >
+          ✕
+        </button>
+      </div>
+    </header>
+
+    <!-- Body -->
+    <div class="scroll-thin min-h-0 flex-1 space-y-3.5 overflow-y-auto p-4">
+      <!-- Folder Name, Icon, Color -->
+      <section class="folder-editor-card space-y-2.5 rounded-2xl p-3">
+        <label class="block">
+          <span class="chat-muted mb-1 block text-[10px] font-bold uppercase tracking-wider">Название папки</span>
+          <input
+            type="text"
+            class="cartoon-search w-full rounded-xl px-3 py-1.5 text-xs font-bold outline-none"
+            placeholder="Например: Проекты, Дизайн, Личное…"
+            [value]="draftName()"
+            (input)="onNameInput($event)"
+            maxlength="80"
+          />
+        </label>
+
+        <div>
+          <span class="chat-muted mb-1 block text-[10px] font-bold uppercase tracking-wider">Иконка</span>
+          <div class="flex flex-wrap gap-1">
+            @for (icon of iconPresets; track icon) {
+              <button
+                type="button"
+                class="cartoon-icon-btn h-7 w-7 rounded-lg text-sm"
+                [class.cartoon-pill-btn--active]="draftIcon() === icon"
+                (click)="draftIcon.set(icon)"
+              >
+                {{ icon }}
+              </button>
+            }
+          </div>
+        </div>
+
+        <div>
+          <span class="chat-muted mb-1 block text-[10px] font-bold uppercase tracking-wider">Цвет акцента</span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            @for (color of colorPresets; track color) {
+              <button
+                type="button"
+                class="h-5 w-5 rounded-full border-2 transition"
+                [style.background]="color"
+                [class.scale-110]="draftColor() === color"
+                [class.border-current]="draftColor() === color"
+                [class.border-transparent]="draftColor() !== color"
+                [attr.aria-label]="'Цвет ' + color"
+                (click)="draftColor.set(color)"
+              ></button>
+            }
+          </div>
+        </div>
+      </section>
+
+      <!-- Bulk Board Assignment -->
+      <section class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">
+            Доски в папке ({{ selectedSlugs().size }} / {{ boards().length }})
+          </span>
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              class="folder-pill rounded-lg px-2 py-0.5 text-[10px] font-bold"
+              (click)="selectAllVisible()"
+            >
+              ✓ Выбрать видимые
+            </button>
+            <button
+              type="button"
+              class="folder-pill rounded-lg px-2 py-0.5 text-[10px] font-bold"
+              (click)="deselectAllVisible()"
+            >
+              ✕ Снять видимые
+            </button>
+          </div>
+        </div>
+
+        <!-- Search & Filter tabs -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <label class="cartoon-search flex min-w-[160px] flex-1 items-center gap-1.5 rounded-xl px-2.5 py-1.5">
+            <span class="text-xs opacity-70" aria-hidden="true">🔍</span>
+            <input
+              type="search"
+              class="w-full bg-transparent text-xs outline-none placeholder:opacity-60"
+              placeholder="Найти доску для добавления…"
+              [value]="boardSearch()"
+              (input)="onSearchInput($event)"
+            />
+          </label>
+
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              class="folder-pill rounded-lg px-2 py-1 text-[10px] font-bold"
+              [class.folder-pill--active]="boardTab() === 'all'"
+              (click)="boardTab.set('all')"
+            >
+              Все
+            </button>
+            <button
+              type="button"
+              class="folder-pill rounded-lg px-2 py-1 text-[10px] font-bold"
+              [class.folder-pill--active]="boardTab() === 'in_folder'"
+              (click)="boardTab.set('in_folder')"
+            >
+              В папке
+            </button>
+            <button
+              type="button"
+              class="folder-pill rounded-lg px-2 py-1 text-[10px] font-bold"
+              [class.folder-pill--active]="boardTab() === 'uncategorized'"
+              (click)="boardTab.set('uncategorized')"
+            >
+              Без папки
+            </button>
+          </div>
+        </div>
+
+        <!-- Boards Checkbox List -->
+        <div class="scroll-thin max-h-[260px] space-y-1 overflow-y-auto pr-0.5">
+          @for (b of filteredBoards(); track b.slug) {
+            <button
+              type="button"
+              class="board-row flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition"
+              [class.board-row--active]="isSelected(b.slug)"
+              (click)="toggleBoard(b.slug)"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <span class="shrink-0 text-sm leading-none">
+                  {{ isSelected(b.slug) ? '☑️' : '⬜' }}
+                </span>
+                <div class="min-w-0">
+                  <div class="truncate text-xs font-bold">{{ b.title }}</div>
+                  <div class="chat-muted flex flex-wrap items-center gap-1 text-[10px]">
+                    <span>{{ b.notesCount }} сообщ.</span>
+                    @for (other of otherFolders(b, f.id); track other.id) {
+                      <span class="board-folder-chip rounded-full px-1.5 py-0.2 text-[9px] font-bold">
+                        {{ other.icon }} {{ other.name }}
+                      </span>
+                    }
+                  </div>
+                </div>
+              </div>
+              @if (b.privacy === 'PRIVATE') {
+                <span class="shrink-0 text-[10px]" title="Приватная">🔒</span>
+              }
+            </button>
+          } @empty {
+            <div class="chat-muted py-6 text-center text-xs">Досок по фильтру нет</div>
+          }
+        </div>
+      </section>
+    </div>
+
+    <!-- Footer -->
+    <footer class="chat-composer-wrap flex items-center justify-between gap-2 px-4 py-3">
+      <span class="chat-muted text-[11px]">
+        @if (delta.addSlugs.length > 0 || delta.removeSlugs.length > 0) {
+          Будет добавлено: <strong>{{ delta.addSlugs.length }}</strong> · убрано: <strong>{{ delta.removeSlugs.length }}</strong>
+        } @else {
+          Отметьте доски и нажмите «Сохранить»
+        }
+      </span>
+
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          class="cartoon-pill-btn rounded-xl px-3 py-1.5 text-xs font-bold"
+          (click)="close.emit()"
+        >
+          Отмена
+        </button>
+        <button
+          type="button"
+          class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-3.5 py-1.5 text-xs font-bold disabled:opacity-45"
+          [disabled]="!canSave()"
+          (click)="submit()"
+        >
+          {{ saving() ? 'Сохраняем…' : 'Сохранить' }}
+        </button>
+      </div>
+    </footer>
+  </div>
+</div>
