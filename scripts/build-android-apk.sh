@@ -10,8 +10,14 @@ if [[ "$BUILD_TYPE" != "debug" && "$BUILD_TYPE" != "release" ]]; then
   exit 1
 fi
 
-echo "🍋 [1/3] Preparing Lemon Quick Badge mobile web bundle..."
-npm run badge:mobile:build
+CAP_TARGET="${LEMON_QUICK_CAP_TARGET:-angular}"
+if [[ "$CAP_TARGET" == "badge" ]]; then
+  echo "🍋 [1/3] Preparing Lemon Quick Badge mobile web bundle..."
+  npm run badge:mobile:build
+else
+  echo "🍋 [1/3] Building Lemon Quick Angular mobile web bundle..."
+  npm run build
+fi
 
 echo "📱 [2/3] Syncing Capacitor Android project..."
 npx cap sync android
