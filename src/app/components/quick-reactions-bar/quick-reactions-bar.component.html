@@ -1,0 +1,108 @@
+<div class="mt-2 flex flex-wrap items-center gap-1" (dblclick)="$event.stopPropagation()">
+  <!-- Active Reaction Character Selector -->
+  <button
+    type="button"
+    class="quick-react-actor inline-flex items-center gap-0.5 rounded-full transition"
+    [class]="mobileMode() ? 'h-7 px-2 text-[11px]' : compact() ? 'h-5 px-1 text-[10px]' : 'h-6 px-1.5 text-[11px]'"
+    title="Выбрать персонажа для реакции"
+    aria-label="От имени кого отреагировать"
+    [attr.aria-expanded]="isActorMenuOpen()"
+    (click)="onActorClick($event)"
+  >
+    @if (activeActor(); as actor) {
+      <lemon-actor-avatar
+        [avatar]="actor.avatarIcon || actor.id"
+        [imageUrl]="actor.avatarImageUrl"
+        [displayName]="actor.name"
+        [containerClass]="compact() && !mobileMode() ? 'w-3.5 h-3.5 rounded-full overflow-hidden' : 'w-4 h-4 rounded-full overflow-hidden'"
+      />
+    } @else {
+      <span>🎭</span>
+    }
+    <span class="text-[8px] opacity-65">▾</span>
+  </button>
+
+  <!-- Add Reaction / Emotion (+ comment) -->
+  <button
+    type="button"
+    class="quick-react-add inline-flex items-center justify-center rounded-full border border-dashed font-semibold transition disabled:opacity-40"
+    [class]="mobileMode() ? 'h-7 px-2.5 text-[11px]' : compact() ? 'h-5 px-1.5 text-[10px]' : 'h-6 px-2 text-[11px]'"
+    [disabled]="likeBusy()"
+    title="Поставить эмоцию / реакцию с комментарием"
+    aria-label="Поставить эмоцию"
+    (click)="onAddClick($event)"
+  >
+    +😊
+  </button>
+
+  <!-- Existing Reaction Pills -->
+  @for (reaction of visibleReactions(); track reaction.emoji) {
+    <button
+      type="button"
+      class="quick-react-pill inline-flex items-center gap-1 rounded-full font-semibold transition hover:scale-[1.04] active:scale-[0.98]"
+      [class]="mobileMode() ? 'h-7 px-2 text-[11px]' : compact() ? 'h-5 px-1 text-[10px]' : 'h-6 px-1.5 text-[11px]'"
+      [title]="pillTitle(reaction)"
+      (click)="onPillClick($event, reaction.emoji)"
+    >
+      <span class="leading-none">{{ reaction.emoji }}</span>
+      @if (reaction.actors.length && (!compact() || mobileMode())) {
+        <span class="inline-flex items-center -space-x-1">
+          @for (actor of reaction.actors.slice(0, 3); track actor.actorId) {
+            <lemon-actor-avatar
+              [avatar]="actor.actorAvatar || actor.actorId"
+              [imageUrl]="actorImageUrl(actor.actorId)"
+              [displayName]="actor.actorName"
+              containerClass="w-3.5 h-3.5 rounded-full overflow-hidden ring-1 ring-black/15"
+            />
+          }
+        </span>
+      }
+      <span class="tabular-nums text-[10px] opacity-80">{{ reaction.count }}</span>
+    </button>
+  }
+
+  @if (hiddenCount() > 0) {
+    <button
+      type="button"
+      class="quick-react-pill inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+      title="Показать все реакции в истории"
+      (click)="onHistoryClick($event)"
+    >
+      +{{ hiddenCount() }}
+    </button>
+  }
+
+  <!-- History of Reactions & Likes + Comments on Emotions -->
+  <button
+    type="button"
+    class="quick-react-meta inline-flex items-center gap-1 rounded-full font-mono font-semibold transition"
+    [class]="mobileMode() ? 'h-7 px-2.5 text-[11px]' : compact() ? 'h-5 px-1.5 text-[10px]' : 'h-6 px-2 text-[11px]'"
+    [title]="'История эмоций и лайков (' + note().likesCount + ')'"
+    aria-label="История реакций"
+    (click)="onHistoryClick($event)"
+  >
+    <span>{{ note().likesCount > 0 ? '🕒' : '🤍' }}</span>
+    <span class="tabular-nums">{{ note().likesCount }}</span>
+  </button>
+
+  <!-- Simple Comments & Comment Emotions -->
+  <button
+    type="button"
+    class="quick-react-meta quick-react-comments inline-flex items-center gap-1 rounded-full font-mono font-semibold transition"
+    [class]="mobileMode() ? 'h-7 px-2.5 text-[11px]' : compact() ? 'h-5 px-1.5 text-[10px]' : 'h-6 px-2 text-[11px]'"
+    [class.quick-react-comments--has]="note().commentsCount > 0"
+    [title]="'Комментарии и эмоции (' + note().commentsCount + ')'"
+    aria-label="Комментарии"
+    (click)="onCommentsClick($event)"
+  >
+    <span>💬</span>
+    <span class="tabular-nums">{{ note().commentsCount }}</span>
+    @if (uniqueCommentEmotions().length > 0) {
+      <span class="ml-0.5 inline-flex items-center gap-0.5 text-[10.5px] leading-none">
+        @for (em of uniqueCommentEmotions(); track em) {
+          <span>{{ em }}</span>
+        }
+      </span>
+    }
+  </button>
+</div>

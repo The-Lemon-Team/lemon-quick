@@ -718,3 +718,82 @@
   border: 1px solid var(--tc-tile-border);
   background: var(--tc-tile-muted);
 }
+
+/* ───────── Web-style Reactions, Emotion Likes & Comments ───────── */
+.quick-react-actor {
+  border: 1px solid var(--tc-control-border);
+  background: var(--tc-tile-subtle);
+  color: var(--tc-ink);
+  cursor: pointer;
+}
+.quick-react-actor:hover {
+  background: var(--tc-control-hover);
+  border-color: var(--tc-control-border-hover);
+}
+
+.quick-react-add {
+  border-color: var(--tc-control-border);
+  background: var(--tc-control-bg);
+  color: var(--tc-ink-secondary);
+  cursor: pointer;
+}
+.quick-react-add:hover {
+  border-color: rgb(244 63 94 / 0.65);
+  color: rgb(244 63 94);
+  background: rgb(244 63 94 / 0.1);
+}
+
+.quick-react-pill {
+  border: 1px solid var(--tc-tile-border);
+  background: var(--tc-control-bg);
+  color: var(--tc-ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  cursor: pointer;
+}
+.quick-react-pill:hover {
+  background: var(--tc-control-hover);
+  border-color: var(--tc-control-border-hover);
+}
+
+.quick-react-meta {
+  border: 1px solid var(--tc-control-border);
+  background: var(--tc-tile-subtle);
+  color: var(--tc-ink-secondary);
+  cursor: pointer;
+}
+.quick-react-meta:hover {
+  background: var(--tc-control-hover);
+  color: var(--tc-ink);
+}
+
+.quick-react-comments:hover,
+.quick-react-comments--has {
+  border-color: var(--tc-accent-border);
+  color: var(--tc-accent);
+  background: var(--tc-accent-soft);
+}
+
+.quick-social-box {
+  border: 1px solid var(--tc-tile-border);
+  background: var(--tc-tile-subtle);
+}
+
+.quick-social-item {
+  border: 1px solid var(--tc-tile-border);
+  background: var(--tc-tile-bg);
+  color: var(--tc-ink);
+}
+
+.quick-emoji-btn {
+  border: 1px solid transparent;
+  background: var(--tc-tile-subtle);
+  cursor: pointer;
+}
+.quick-emoji-btn:hover {
+  background: var(--tc-control-hover);
+}
+.quick-emoji-btn--active {
+  background: rgb(244 63 94 / 0.2);
+  border-color: rgb(244 63 94 / 0.65);
+  transform: scale(1.06);
+}

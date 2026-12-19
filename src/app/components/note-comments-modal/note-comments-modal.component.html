@@ -1,0 +1,443 @@
+<div
+  class="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-sm sm:p-5"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="quick-comments-modal-title"
+  (click)="closed.emit()"
+>
+  <div
+    class="chat-island flex max-h-[90dvh] w-full max-w-xl flex-col shadow-2xl"
+    (click)="$event.stopPropagation()"
+  >
+    <header class="chat-stage-head flex items-start gap-2.5 rounded-t-[17px] px-4 py-3">
+      <div class="lemon-mascot-badge flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base">
+        💬
+      </div>
+      <div class="min-w-0 flex-1">
+        <h2 id="quick-comments-modal-title" class="font-display text-[15px] font-extrabold leading-tight">
+          Комментарии и эмоции ({{ comments().length }})
+        </h2>
+        <p class="chat-muted mt-0.5 truncate text-[11px]">{{ notePreview() }}</p>
+      </div>
+      <button
+        type="button"
+        class="cartoon-icon-btn h-7 w-7 shrink-0 rounded-xl text-xs font-bold"
+        aria-label="Закрыть"
+        (click)="closed.emit()"
+      >
+        ✕
+      </button>
+    </header>
+
+    <div class="scroll-thin min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+      @if (emotionsSummary().length > 0) {
+        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Фильтр по эмоциям">
+          <button
+            type="button"
+            class="folder-pill rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+            [class.folder-pill--active]="emotionFilter() === null"
+            (click)="emotionFilterChange.emit(null)"
+          >
+            Все ({{ comments().length }})
+          </button>
+          @for (item of emotionsSummary(); track item.emoji) {
+            <button
+              type="button"
+              class="folder-pill inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+              [class.folder-pill--active]="emotionFilter() === item.emoji"
+              (click)="emotionFilterChange.emit(item.emoji)"
+            >
+              <span>{{ item.emoji }}</span>
+              <span class="tabular-nums">{{ item.count }}</span>
+            </button>
+          }
+        </div>
+      }
+
+      @if (loading()) {
+        <p class="chat-muted py-6 text-center text-xs">Загружаем комментарии…</p>
+      } @else if (threads().length === 0) {
+        <p class="chat-muted py-6 text-center text-xs">
+          {{ emotionFilter() ? 'Нет комментариев с этой эмоцией.' : 'Пока нет комментариев. Оставьте первый ниже!' }}
+        </p>
+      } @else {
+        <div class="space-y-2.5">
+          @for (thread of threads(); track thread.root.id) {
+            <div class="space-y-1.5">
+              @for (entry of thread.items; track entry.comment.id) {
+                @let item = entry.comment;
+                @let isRoot = entry.isRoot;
+                <article
+                  class="quick-social-item rounded-2xl p-2.5"
+                  [class.ml-6]="!isRoot"
+                  [class.border-l-2]="!isRoot"
+                  [style.border-left-color]="!isRoot ? 'var(--tc-accent)' : null"
+                >
+                  <div class="flex items-start gap-2">
+                    <lemon-actor-avatar
+                      [avatar]="item.actorMeta.avatar || item.actorId"
+                      [imageUrl]="resolveAvatarUrl(item.actorMeta.avatarUrl)"
+                      [displayName]="item.actorMeta.name"
+                      [containerClass]="isRoot ? 'w-7 h-7 rounded-full overflow-hidden' : 'w-6 h-6 rounded-full overflow-hidden'"
+                    />
+                    <div class="min-w-0 flex-1">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-xs font-bold">{{ item.actorMeta.name }}</span>
+                        @if (item.emotionEmoji) {
+                          <span
+                            class="inline-flex items-center rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[11px] leading-none"
+                            title="Эмоция комментария"
+                          >
+                            {{ item.emotionEmoji }}
+                          </span>
+                        }
+                        <span class="chat-muted text-[10px]">
+                          {{ formatTime(item.createdAt) }}
+                          @if (item.isEdited) {
+                            · ред.
+                          }
+                        </span>
+                      </div>
+
+                      @if (editingId() === item.id) {
+                        <div class="mt-1.5 space-y-1.5">
+                          <textarea
+                            rows="2"
+                            class="quick-inline-textarea w-full rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                            [ngModel]="editDraftText()"
+                            (ngModelChange)="editDraftText.set($event)"
+                            maxlength="2000"
+                          ></textarea>
+                          <div class="flex flex-wrap items-center gap-1">
+                            @for (em of emotionPresets.slice(0, 8); track em) {
+                              <button
+                                type="button"
+                                class="quick-emoji-btn flex h-6 w-6 items-center justify-center rounded-full text-[12px]"
+                                [class.quick-emoji-btn--active]="editDraftEmotion() === em"
+                                (click)="editDraftEmotion.set(editDraftEmotion() === em ? null : em)"
+                              >
+                                {{ em }}
+                              </button>
+                            }
+                            <button
+                              type="button"
+                              class="cartoon-pill-btn ml-auto rounded-lg px-2 py-1 text-[10.5px] font-bold"
+                              (click)="cancelEdit()"
+                            >
+                              Отмена
+                            </button>
+                            <button
+                              type="button"
+                              class="cartoon-pill-btn cartoon-pill-btn--active rounded-lg px-2.5 py-1 text-[10.5px] font-bold disabled:opacity-40"
+                              [disabled]="busy() || !editDraftText().trim()"
+                              (click)="saveEdit(item.id)"
+                            >
+                              Сохранить
+                            </button>
+                          </div>
+                        </div>
+                      } @else {
+                        <p class="mt-1 whitespace-pre-wrap break-words text-[12.5px] leading-snug">{{ item.content }}</p>
+
+                        <div class="mt-1.5 flex flex-wrap items-center gap-1">
+                          @for (r of item.reactionsSummary; track r.emoji) {
+                            <button
+                              type="button"
+                              class="quick-react-pill inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold transition hover:scale-[1.04]"
+                              [disabled]="busy()"
+                              [title]="r.emoji + ' ' + r.count + ' — нажмите, чтобы добавить ещё или выбрать персонажа'"
+                              (click)="toggleReactPicker(item.id, r.emoji)"
+                            >
+                              <span class="leading-none">{{ r.emoji }}</span>
+                              @if (r.actors.length) {
+                                <span class="inline-flex items-center -space-x-1">
+                                  @for (actor of r.actors.slice(0, 3); track actor.actorId) {
+                                    <lemon-actor-avatar
+                                      [avatar]="actor.actorAvatar || actor.actorId"
+                                      [imageUrl]="actorAvatarUrl(actor.actorId)"
+                                      [displayName]="actor.actorName"
+                                      containerClass="w-3.5 h-3.5 rounded-full overflow-hidden ring-1 ring-black/15"
+                                    />
+                                  }
+                                </span>
+                              }
+                              <span class="tabular-nums text-[10px] opacity-80">{{ r.count }}</span>
+                            </button>
+                          }
+                          <button
+                            type="button"
+                            class="quick-react-add rounded-full border border-dashed px-1.5 py-0.5 text-[10px] font-semibold transition"
+                            title="Поставить реакцию от любого персонажа"
+                            (click)="toggleReactPicker(item.id)"
+                          >
+                            +😊
+                          </button>
+                          <button
+                            type="button"
+                            class="quick-react-meta inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold transition"
+                            [title]="'История реакций (' + item.reactionsCount + ')'"
+                            (click)="onToggleReactionHistory(item.id)"
+                          >
+                            <span>{{ item.reactionsCount > 0 ? '🕒' : '🤍' }}</span>
+                            <span class="tabular-nums">{{ item.reactionsCount }}</span>
+                          </button>
+                          <button
+                            type="button"
+                            class="quick-card-action ml-auto rounded-lg px-1.5 py-0.5 text-[10.5px] font-semibold"
+                            (click)="replyToChange.emit(thread.root)"
+                          >
+                            ↩️ Ответить
+                          </button>
+                          <button
+                            type="button"
+                            class="quick-card-action rounded-lg px-1.5 py-0.5 text-[10.5px]"
+                            title="Редактировать"
+                            (click)="startEdit(item)"
+                          >
+                            ✏️
+                          </button>
+                          <button
+                            type="button"
+                            class="quick-card-action rounded-lg px-1.5 py-0.5 text-[10.5px] hover:text-rose-500"
+                            title="Удалить"
+                            [disabled]="busy()"
+                            (click)="deleteComment.emit(item.id)"
+                          >
+                            🗑️
+                          </button>
+                        </div>
+
+                        @if (reactPickerForId() === item.id) {
+                          <form
+                            class="quick-social-box mt-2 space-y-2 rounded-2xl p-2.5"
+                            (submit)="$event.preventDefault(); submitCommentReaction(item.id)"
+                          >
+                            <div class="flex items-center justify-between gap-1 text-[11px]">
+                              <span class="chat-muted font-bold">Эмоция от имени персонажа:</span>
+                              <button
+                                type="button"
+                                class="cartoon-icon-btn h-5 w-5 rounded-md text-[10px]"
+                                (click)="reactPickerForId.set(null)"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1">
+                              @for (emoji of reactionPresets; track emoji) {
+                                <button
+                                  type="button"
+                                  class="quick-emoji-btn flex h-7 w-7 items-center justify-center rounded-lg text-[14px] transition"
+                                  [class.quick-emoji-btn--active]="reactDraftEmoji() === emoji"
+                                  (click)="reactDraftEmoji.set(emoji)"
+                                >
+                                  {{ emoji }}
+                                </button>
+                              }
+                              <input
+                                type="text"
+                                class="cartoon-search h-7 w-14 rounded-lg px-1.5 text-center text-[12px] outline-none"
+                                placeholder="+emoji"
+                                maxlength="16"
+                                (input)="setCustomReactEmoji($any($event.target).value)"
+                              />
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                              <div class="min-w-[160px] flex-1">
+                                <lemon-themed-select
+                                  [options]="actorOptions()"
+                                  [value]="effectiveReactActorId()"
+                                  [searchable]="true"
+                                  searchPlaceholder="Найти персонажа…"
+                                  [compact]="true"
+                                  placement="down"
+                                  panelWidthClass="w-72"
+                                  ariaLabel="Персонаж реакции"
+                                  (valueChange)="$event && reactDraftActorId.set($event)"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                class="cartoon-pill-btn rounded-xl px-2 py-1 text-[10.5px] font-bold"
+                                (click)="onToggleReactionHistory(item.id)"
+                              >
+                                История ({{ item.reactionsCount }})
+                              </button>
+                              <button
+                                type="submit"
+                                class="rounded-xl bg-rose-500 px-3 py-1 text-[11px] font-bold text-white transition hover:bg-rose-600 disabled:opacity-45"
+                                [disabled]="busy()"
+                              >
+                                {{ reactDraftEmoji() }} Отправить
+                              </button>
+                            </div>
+                          </form>
+                        }
+
+                        @if (reactionHistoryCommentId() === item.id) {
+                          <div class="quick-social-box mt-2 space-y-2 rounded-2xl p-2.5">
+                            <div class="flex items-center justify-between text-[11px]">
+                              <span class="font-bold">Реакции ({{ item.reactionsCount }})</span>
+                              <button
+                                type="button"
+                                class="cartoon-icon-btn h-5 w-5 rounded-md text-[10px]"
+                                (click)="onToggleReactionHistory(item.id)"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                            @if (reactionHistoryLoading()) {
+                              <p class="chat-muted py-2 text-center text-[11px]">Загрузка…</p>
+                            } @else {
+                              @if (reactionHistory(); as hist) {
+                                @if (hist.byReaction.length) {
+                                  <div class="flex flex-wrap gap-1">
+                                    <button
+                                      type="button"
+                                      class="folder-pill rounded-full px-2 py-0.5 text-[10px]"
+                                      [class.folder-pill--active]="historyFilterEmoji() === null"
+                                      (click)="historyFilterEmoji.set(null)"
+                                    >
+                                      Все ({{ hist.reactionsCount }})
+                                    </button>
+                                    @for (e of hist.byReaction; track e.emoji) {
+                                      <button
+                                        type="button"
+                                        class="folder-pill rounded-full px-2 py-0.5 text-[10px]"
+                                        [class.folder-pill--active]="historyFilterEmoji() === e.emoji"
+                                        (click)="historyFilterEmoji.set(historyFilterEmoji() === e.emoji ? null : e.emoji)"
+                                      >
+                                        {{ e.emoji }} <b>{{ e.count }}</b>
+                                      </button>
+                                    }
+                                  </div>
+                                }
+                                @if (filteredReactionHistoryItems().length === 0) {
+                                  <p class="chat-muted py-2 text-center text-[11px]">Пока нет реакций</p>
+                                } @else {
+                                  <ul class="scroll-thin max-h-40 space-y-1 overflow-y-auto pr-0.5">
+                                    @for (ev of filteredReactionHistoryItems(); track ev.id) {
+                                      <li class="quick-social-item flex items-center gap-2 rounded-lg px-2 py-1 text-[11px]">
+                                        <span>{{ ev.reactionEmoji }}</span>
+                                        <lemon-actor-avatar
+                                          [avatar]="ev.actorMeta.avatar || ev.actorId"
+                                          [imageUrl]="resolveAvatarUrl(ev.actorMeta.avatarUrl)"
+                                          [displayName]="ev.actorMeta.name"
+                                          containerClass="w-4 h-4 rounded-full overflow-hidden"
+                                        />
+                                        <span class="min-w-0 flex-1 truncate font-semibold">{{ ev.actorMeta.name }}</span>
+                                        <span class="chat-muted font-mono text-[9.5px]">{{ formatTime(ev.createdAt) }}</span>
+                                        <button
+                                          type="button"
+                                          class="rounded px-1 text-[10px] text-rose-500 hover:bg-rose-500/15"
+                                          title="Удалить реакцию"
+                                          [disabled]="busy()"
+                                          (click)="removeReaction.emit({ commentId: item.id, reactionId: ev.id })"
+                                        >
+                                          🗑️
+                                        </button>
+                                      </li>
+                                    }
+                                  </ul>
+                                }
+                              }
+                            }
+                          </div>
+                        }
+                      }
+                    </div>
+                  </div>
+                </article>
+              }
+            </div>
+          }
+        </div>
+      }
+    </div>
+
+    <form
+      class="chat-composer-wrap space-y-2 rounded-b-[17px] p-3"
+      (submit)="$event.preventDefault(); submitDraft()"
+    >
+      @if (replyTo(); as target) {
+        <div class="quick-meta-pill flex items-center justify-between gap-2 rounded-xl px-2.5 py-1 text-[11px]">
+          <span class="truncate">↩️ Ответ для <strong>{{ target.actorMeta.name }}</strong>: {{ target.content.slice(0, 48) }}</span>
+          <button type="button" class="shrink-0 font-bold opacity-75 hover:opacity-100" (click)="replyToChange.emit(null)">
+            ✕
+          </button>
+        </div>
+      }
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="min-w-[170px] flex-1">
+          <lemon-themed-select
+            [options]="actorOptions()"
+            [value]="activeActorId()"
+            [searchable]="true"
+            searchPlaceholder="Найти персонажа…"
+            [compact]="true"
+            placement="up"
+            panelWidthClass="w-72"
+            ariaLabel="От имени кого комментировать"
+            (valueChange)="$event && actorChange.emit($event)"
+          />
+        </div>
+        @if (draftEmotion(); as em) {
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded-full bg-amber-400/25 px-2 py-0.5 text-[11px] font-semibold"
+            title="Убрать эмоцию"
+            (click)="draftEmotion.set(null)"
+          >
+            <span>{{ em }}</span>
+            <span>×</span>
+          </button>
+        }
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Эмоция комментария">
+        @for (em of emotionPresets; track em) {
+          <button
+            type="button"
+            class="quick-emoji-btn flex h-7 w-7 items-center justify-center rounded-full text-[13px] transition hover:scale-110"
+            [class.quick-emoji-btn--active]="draftEmotion() === em"
+            (click)="pickDraftEmotion(em)"
+          >
+            {{ em }}
+          </button>
+        }
+        <input
+          type="text"
+          class="cartoon-search h-7 w-14 rounded-full px-1.5 text-center text-[11.5px] outline-none"
+          placeholder="+эмоц."
+          aria-label="Своя эмоция"
+          maxlength="8"
+          [ngModel]="customEmotion()"
+          (ngModelChange)="customEmotion.set($event)"
+          (blur)="applyCustomEmotion()"
+          (keydown.enter)="$event.preventDefault(); applyCustomEmotion()"
+          name="customEmotion"
+        />
+      </div>
+
+      <div class="flex items-end gap-2">
+        <textarea
+          rows="2"
+          class="quick-inline-textarea min-w-0 flex-1 rounded-xl px-2.5 py-2 text-xs outline-none"
+          placeholder="Написать комментарий… (Ctrl+Enter — отправить)"
+          [ngModel]="draftText()"
+          (ngModelChange)="draftText.set($event)"
+          (keydown)="onDraftKeydown($event)"
+          name="draftCommentText"
+          maxlength="2000"
+        ></textarea>
+        <button
+          type="submit"
+          class="cartoon-pill-btn cartoon-pill-btn--active shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold disabled:opacity-40"
+          [disabled]="busy() || !draftText().trim()"
+        >
+          {{ busy() ? '…' : 'Отправить' }}
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
