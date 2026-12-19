@@ -142,10 +142,19 @@ export class ThemeModeService {
     }));
   }
 
+  setCompact(compact: boolean): void {
+    this.compact.set(compact);
+    void this.invokeTauri('set_compact_mode', { compact });
+  }
+
   toggleCompact(): void {
-    const next = !this.compact();
-    this.compact.set(next);
-    void this.invokeTauri('set_compact_mode', { compact: next });
+    this.setCompact(!this.compact());
+  }
+
+  exitCompact(): void {
+    if (this.compact()) {
+      this.setCompact(false);
+    }
   }
 
   toggleAlwaysOnTop(): void {
@@ -156,12 +165,24 @@ export class ThemeModeService {
 
   private async invokeTauri(cmd: string, args: Record<string, unknown>): Promise<void> {
     if (typeof window === 'undefined') return;
-    const tauri = (window as unknown as { __TAURI__?: TauriGlobal }).__TAURI__;
-    if (!tauri?.core?.invoke) return;
-    try {
-      await tauri.core.invoke(cmd, args);
-    } catch {
-      // safe no-op outside Tauri or if command fails
+    const win = window as unknown as {
+      __TAURI__?: TauriGlobal;
+      __LEMON_SHELL__?: { invoke?: (command: string, payload?: Record<string, unknown>) => void };
+    };
+    if (win.__TAURI__?.core?.invoke) {
+      try {
+        await win.__TAURI__.core.invoke(cmd, args);
+      } catch {
+        // safe no-op if Tauri command fails
+      }
+      return;
+    }
+    if (typeof win.__LEMON_SHELL__?.invoke === 'function') {
+      try {
+        win.__LEMON_SHELL__.invoke(cmd, args);
+      } catch {
+        // safe no-op if Linux GTK shell bridge fails
+      }
     }
   }
 }

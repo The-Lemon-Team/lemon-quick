@@ -10,6 +10,7 @@ export interface ServerEnvOption {
   label: string;
   shortLabel: string;
   boardsApiBase: string;
+  boardsWebBase: string;
   busApiBase: string;
   mediaApiBase: string;
   heroesAssetsBase: string;
@@ -47,6 +48,20 @@ export interface QuickTodoItem {
   priority: 'LOW' | 'MEDIUM' | 'HIGH';
 }
 
+export interface QuickNoteSimpleBoardRef {
+  id: string;
+  title: string;
+  icon: string;
+}
+
+export interface QuickNoteEditPayload {
+  noteId: string;
+  content: string;
+  actorId: string | null;
+  tags: string[];
+  media: import('@lemon/boards-sdk').BoardNoteMedia[];
+}
+
 export interface QuickNoteView {
   id: string;
   style: string;
@@ -65,8 +80,14 @@ export interface QuickNoteView {
   linkUrl: string | null;
   linkTitle: string | null;
   media: QuickMediaItem[];
+  rawMedia: import('@lemon/boards-sdk').BoardNoteMedia[];
+  simpleBoards: QuickNoteSimpleBoardRef[];
   todoItems: QuickTodoItem[];
   todoCompletedCount: number;
+  likesCount: number;
+  reactionsSummary: import('@lemon/boards-sdk').NoteReactionSummary[];
+  commentsCount: number;
+  commentsPreview: import('@lemon/boards-sdk').BoardNoteCommentPreview[];
 }
 
 export interface LightboxImage {

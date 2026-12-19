@@ -16,6 +16,7 @@ export const SERVER_ENV_OPTIONS: readonly ServerEnvOption[] = [
     label: 'Dev Proxy (LAN)',
     shortLabel: 'Proxy · LAN',
     boardsApiBase: '/api',
+    boardsWebBase: 'http://192.168.1.100:4260',
     busApiBase: '/bus-api',
     mediaApiBase: '',
     heroesAssetsBase: '/heroes-assets',
@@ -25,6 +26,7 @@ export const SERVER_ENV_OPTIONS: readonly ServerEnvOption[] = [
     label: 'Prod LAN (192.168.1.100)',
     shortLabel: 'Prod LAN',
     boardsApiBase: 'http://192.168.1.100:3060/api',
+    boardsWebBase: 'http://192.168.1.100:4260',
     busApiBase: 'http://192.168.1.100:3000/api/bus',
     mediaApiBase: 'http://192.168.1.100:3005',
     heroesAssetsBase: 'http://192.168.1.100:4250',
@@ -34,6 +36,7 @@ export const SERVER_ENV_OPTIONS: readonly ServerEnvOption[] = [
     label: 'Tailscale (100.72.50.18)',
     shortLabel: 'Tailscale',
     boardsApiBase: 'http://100.72.50.18:3060/api',
+    boardsWebBase: 'http://100.72.50.18:4260',
     busApiBase: 'http://100.72.50.18:3000/api/bus',
     mediaApiBase: 'http://100.72.50.18:3005',
     heroesAssetsBase: 'http://100.72.50.18:4250',
@@ -43,6 +46,7 @@ export const SERVER_ENV_OPTIONS: readonly ServerEnvOption[] = [
     label: 'Localhost (127.0.0.1)',
     shortLabel: 'Local Dev',
     boardsApiBase: 'http://127.0.0.1:3060/api',
+    boardsWebBase: 'http://127.0.0.1:4260',
     busApiBase: 'http://127.0.0.1:3000/api/bus',
     mediaApiBase: 'http://127.0.0.1:3005',
     heroesAssetsBase: 'http://127.0.0.1:4250',
@@ -63,6 +67,19 @@ export class EnvironmentService {
     () => this.options.find((opt) => opt.key === this.envKey()) ?? this.options[0],
   );
   readonly boardsApiBase = computed(() => this.current().boardsApiBase);
+  readonly boardsWebBase = computed(() => {
+    const opt = this.current();
+    if (
+      opt.key === 'proxy' &&
+      typeof window !== 'undefined' &&
+      window.location.hostname &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1'
+    ) {
+      return `http://${window.location.hostname}:4260`;
+    }
+    return opt.boardsWebBase;
+  });
   readonly busApiBase = computed(() => this.current().busApiBase);
   readonly mediaApiBase = computed(() => this.current().mediaApiBase);
 

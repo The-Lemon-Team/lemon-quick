@@ -3,18 +3,71 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
   BoardActor,
+  BoardCommentReactionsSummaryView,
   BoardFolderView,
+  BoardNoteCommentView,
+  BoardNoteCommentsResponse,
+  BoardNoteLikeEventView,
+  BoardNoteLikesSummaryView,
   BoardNoteMedia,
   BoardNoteView,
   BoardView,
   CreateBoardFolderInput,
   CreateBoardInput,
+  CreateNoteCommentInput,
+  CreateNoteLikeInput,
   CreateNoteInput,
+  ToggleCommentReactionInput,
+  TransferNoteInput,
+  TransferNoteResult,
   UpdateBoardFolderInput,
   UpdateBoardInput,
+  UpdateNoteCommentInput,
   UpdateNoteInput,
 } from '@lemon/boards-sdk';
 import { EnvironmentService } from './environment.service';
+
+export interface QuickNoteLikeMutationResult {
+  like: BoardNoteLikeEventView;
+  summary: BoardNoteLikesSummaryView;
+  note: BoardNoteView;
+}
+
+export interface QuickNoteLikeDeleteResult {
+  deleted: boolean;
+  summary: BoardNoteLikesSummaryView;
+  note: BoardNoteView;
+}
+
+export interface QuickNoteCommentMutationResult {
+  comment: BoardNoteCommentView;
+  emotionsSummary: Array<{ emoji: string; count: number }>;
+  commentsCount: number;
+  note: BoardNoteView;
+}
+
+export interface QuickCommentReactionMutationResult {
+  reacted: boolean;
+  reactionId: string | null;
+  summary: BoardCommentReactionsSummaryView;
+  comment: BoardNoteCommentView;
+  note: BoardNoteView;
+}
+
+export interface QuickCommentReactionDeleteResult {
+  deleted: boolean;
+  reactionId: string;
+  summary: BoardCommentReactionsSummaryView;
+  comment: BoardNoteCommentView;
+  note: BoardNoteView;
+}
+
+export interface QuickNoteCommentDeleteResult {
+  deleted: boolean;
+  emotionsSummary: Array<{ emoji: string; count: number }>;
+  commentsCount: number;
+  note: BoardNoteView;
+}
 
 export function toApiErrorMessage(err: unknown): string {
   if (err instanceof HttpErrorResponse) {
@@ -40,6 +93,10 @@ export class BoardsChatApiService {
   listBoards(): Promise<BoardView[]> {
     const params = new HttpParams().set('includeArchived', 'false');
     return this.request<BoardView[]>('GET', '/boards', undefined, params);
+  }
+
+  getBoard(slug: string): Promise<BoardView> {
+    return this.request<BoardView>('GET', `/boards/${encodeURIComponent(slug)}`);
   }
 
   createBoard(input: CreateBoardInput): Promise<BoardView> {
@@ -100,6 +157,108 @@ export class BoardsChatApiService {
     return this.request<BoardNoteView>('PATCH', `/notes/${encodeURIComponent(noteId)}/pin`, {
       pinned,
     });
+  }
+
+  deleteNote(
+    noteId: string,
+    permanent = false,
+  ): Promise<{ deleted: boolean; hidden?: boolean; seasonsDeleted: boolean; timelinesDeleted: boolean }> {
+    const suffix = permanent ? '?permanent=true' : '';
+    return this.request('DELETE', `/notes/${encodeURIComponent(noteId)}${suffix}`);
+  }
+
+  restoreNote(noteId: string): Promise<BoardNoteView> {
+    return this.request<BoardNoteView>('POST', `/notes/${encodeURIComponent(noteId)}/restore`);
+  }
+
+  transferNote(noteId: string, input: TransferNoteInput): Promise<TransferNoteResult> {
+    return this.request<TransferNoteResult>('POST', `/notes/${encodeURIComponent(noteId)}/transfer`, input);
+  }
+
+  getNoteLikes(noteId: string): Promise<BoardNoteLikesSummaryView> {
+    return this.request<BoardNoteLikesSummaryView>('GET', `/notes/${encodeURIComponent(noteId)}/likes`);
+  }
+
+  addNoteLike(noteId: string, input: CreateNoteLikeInput): Promise<QuickNoteLikeMutationResult> {
+    return this.request<QuickNoteLikeMutationResult>(
+      'POST',
+      `/notes/${encodeURIComponent(noteId)}/likes`,
+      input,
+    );
+  }
+
+  removeNoteLike(noteId: string, likeId: string): Promise<QuickNoteLikeDeleteResult> {
+    return this.request<QuickNoteLikeDeleteResult>(
+      'DELETE',
+      `/notes/${encodeURIComponent(noteId)}/likes/${encodeURIComponent(likeId)}`,
+    );
+  }
+
+  listNoteComments(noteId: string): Promise<BoardNoteCommentsResponse> {
+    return this.request<BoardNoteCommentsResponse>(
+      'GET',
+      `/notes/${encodeURIComponent(noteId)}/comments`,
+    );
+  }
+
+  addNoteComment(noteId: string, input: CreateNoteCommentInput): Promise<QuickNoteCommentMutationResult> {
+    return this.request<QuickNoteCommentMutationResult>(
+      'POST',
+      `/notes/${encodeURIComponent(noteId)}/comments`,
+      input,
+    );
+  }
+
+  updateNoteComment(
+    noteId: string,
+    commentId: string,
+    input: UpdateNoteCommentInput,
+  ): Promise<QuickNoteCommentMutationResult> {
+    return this.request<QuickNoteCommentMutationResult>(
+      'PATCH',
+      `/notes/${encodeURIComponent(noteId)}/comments/${encodeURIComponent(commentId)}`,
+      input,
+    );
+  }
+
+  deleteNoteComment(noteId: string, commentId: string): Promise<QuickNoteCommentDeleteResult> {
+    return this.request<QuickNoteCommentDeleteResult>(
+      'DELETE',
+      `/notes/${encodeURIComponent(noteId)}/comments/${encodeURIComponent(commentId)}`,
+    );
+  }
+
+  listCommentReactions(
+    noteId: string,
+    commentId: string,
+  ): Promise<BoardCommentReactionsSummaryView> {
+    return this.request<BoardCommentReactionsSummaryView>(
+      'GET',
+      `/notes/${encodeURIComponent(noteId)}/comments/${encodeURIComponent(commentId)}/reactions`,
+    );
+  }
+
+  toggleCommentReaction(
+    noteId: string,
+    commentId: string,
+    input: ToggleCommentReactionInput,
+  ): Promise<QuickCommentReactionMutationResult> {
+    return this.request<QuickCommentReactionMutationResult>(
+      'POST',
+      `/notes/${encodeURIComponent(noteId)}/comments/${encodeURIComponent(commentId)}/reactions`,
+      input,
+    );
+  }
+
+  removeCommentReaction(
+    noteId: string,
+    commentId: string,
+    reactionId: string,
+  ): Promise<QuickCommentReactionDeleteResult> {
+    return this.request<QuickCommentReactionDeleteResult>(
+      'DELETE',
+      `/notes/${encodeURIComponent(noteId)}/comments/${encodeURIComponent(commentId)}/reactions/${encodeURIComponent(reactionId)}`,
+    );
   }
 
   listActors(): Promise<BoardActor[]> {

@@ -8,12 +8,21 @@ import {
   CreateBoardFolderInput,
   CreateBoardInput,
   CreateTodoItemInput,
+  SimpleBoardTab,
   UpdateBoardFolderInput,
   UpdateBoardInput,
+  normalizeSimpleBoards,
 } from '@lemon/boards-sdk';
 import { ChatAttachment, ChatComposerActor, ChatMessage, ChatSendEvent } from '@lemon/universe-ui';
 import { BoardsChatApiService } from './boards-chat-api.service';
-import { BoardFolderFilter, LightboxImage, QuickMediaItem, QuickNoteView } from './chat-types';
+import {
+  BoardFolderFilter,
+  LightboxImage,
+  QuickMediaItem,
+  QuickNoteEditPayload,
+  QuickNoteSimpleBoardRef,
+  QuickNoteView,
+} from './chat-types';
 import { EnvironmentService } from './environment.service';
 import { IdentityService } from './identity.service';
 import { MobileBridgeService } from './mobile-bridge.service';
@@ -131,6 +140,7 @@ export class ChatWorkspaceStore implements OnDestroy {
   readonly activeSlug = signal<string | null>(this.readStorage(LAST_BOARD_KEY));
   readonly selectedActorId = signal<string | null>(this.readStorage(LAST_ACTOR_KEY));
   readonly selectedFolderId = signal<BoardFolderFilter>(this.readStorage(LAST_FOLDER_KEY) || 'ALL');
+  readonly selectedSimpleBoardId = signal<string | null>(null);
   readonly notes = signal<BoardNoteView[]>([]);
 
   readonly boardSearch = signal('');
@@ -146,6 +156,8 @@ export class ChatWorkspaceStore implements OnDestroy {
   readonly loadingNotes = signal(false);
   readonly sending = signal(false);
   readonly savingEditId = signal<string | null>(null);
+  readonly deletingNoteId = signal<string | null>(null);
+  readonly savingSimpleBoard = signal(false);
   readonly savingFolder = signal(false);
   readonly folderModalId = signal<string | null>(null);
   readonly foldersManagerState = signal<{ open: boolean; folderId: string | null }>({
@@ -167,6 +179,25 @@ export class ChatWorkspaceStore implements OnDestroy {
     const list = this.boards();
     if (!list.length) return null;
     return list.find((b) => b.slug === slug) ?? list[0];
+  });
+
+  readonly activeSimpleBoards = computed<SimpleBoardTab[]>(() => {
+    const board = this.activeBoard();
+    if (!board) return [];
+    return normalizeSimpleBoards(board.simpleBoards, board.width, board.height);
+  });
+
+  readonly simpleBoardCounts = computed<ReadonlyMap<string, number>>(() => {
+    const loadedIds = new Set(this.notes().map((n) => n.id));
+    const map = new Map<string, number>();
+    for (const tab of this.activeSimpleBoards()) {
+      let count = 0;
+      for (const id of tab.pinnedNoteIds) {
+        if (loadedIds.has(id)) count += 1;
+      }
+      map.set(tab.id, count);
+    }
+    return map;
   });
 
   readonly folderCounts = computed(() => {
@@ -270,8 +301,24 @@ export class ChatWorkspaceStore implements OnDestroy {
     const search = this.messageSearch().trim().toLowerCase();
     const pinnedOnly = this.pinnedOnly();
     const tagFilter = this.activeTag();
+    const sbFilter = this.selectedSimpleBoardId();
+    const simpleTabs = this.activeSimpleBoards();
+    const activeTabPinned = sbFilter
+      ? new Set(simpleTabs.find((t) => t.id === sbFilter)?.pinnedNoteIds ?? [])
+      : null;
+
+    const noteSimpleBoardsMap = new Map<string, QuickNoteSimpleBoardRef[]>();
+    for (const tab of simpleTabs) {
+      const ref: QuickNoteSimpleBoardRef = { id: tab.id, title: tab.title, icon: tab.icon };
+      for (const noteId of tab.pinnedNoteIds) {
+        const list = noteSimpleBoardsMap.get(noteId) ?? [];
+        list.push(ref);
+        noteSimpleBoardsMap.set(noteId, list);
+      }
+    }
 
     const filtered = this.notes().filter((note) => {
+      if (activeTabPinned && !activeTabPinned.has(note.id)) return false;
       if (pinnedOnly && !note.isPinned) return false;
       if (tagFilter && !note.tags.includes(tagFilter)) return false;
       if (!search) return true;
@@ -319,15 +366,21 @@ export class ChatWorkspaceStore implements OnDestroy {
           actorImageUrl: avatarImageUrl,
           actorAccent: note.actorAccent || matchedActor?.accentColor || '#7c3aed',
           meta: note.workstationUser || note.actorTitle || null,
-          badge: note.timelinesNoteId ? 'TimeLines' : note.seasonsNoteId ? 'Seasons' : null,
+          badge: note.timelinesNoteId ? 'TimeLines' : null,
           pinned: Boolean(note.isPinned),
           editable: note.isEditable !== false,
           tags: note.tags ?? [],
           linkUrl: note.linkUrl ?? null,
           linkTitle: note.linkTitle ?? null,
           media,
+          rawMedia: note.media ?? [],
+          simpleBoards: noteSimpleBoardsMap.get(note.id) ?? [],
           todoItems,
           todoCompletedCount: todoItems.filter((t) => t.completed).length,
+          likesCount: note.likesCount ?? 0,
+          reactionsSummary: note.reactionsSummary ?? [],
+          commentsCount: note.commentsCount ?? 0,
+          commentsPreview: note.commentsPreview ?? [],
         };
       });
   });
@@ -707,10 +760,176 @@ export class ChatWorkspaceStore implements OnDestroy {
     this.activeSlug.set(slug);
     this.activeTag.set(null);
     if (changed) {
+      this.selectedSimpleBoardId.set(null);
       this.notes.set([]);
     }
     this.writeStorage(LAST_BOARD_KEY, slug);
-    await this.loadNotes(slug);
+    await Promise.all([this.refreshBoardMeta(slug), this.loadNotes(slug)]);
+  }
+
+  async refreshBoardMeta(slug: string): Promise<void> {
+    try {
+      const fresh = await this.api.getBoard(slug);
+      this.boards.update((prev) => prev.map((b) => (b.slug === fresh.slug ? fresh : b)));
+      const currentSb = this.selectedSimpleBoardId();
+      if (currentSb) {
+        const tabs = normalizeSimpleBoards(fresh.simpleBoards, fresh.width, fresh.height);
+        if (!tabs.some((t) => t.id === currentSb)) {
+          this.selectedSimpleBoardId.set(null);
+        }
+      }
+    } catch {
+      // ignore metadata refresh failure
+    }
+  }
+
+  buildBoardWebUrl(board?: BoardView | null): string | null {
+    const target = board ?? this.activeBoard();
+    if (!target) return null;
+    const base = this.env.boardsWebBase().replace(/\/+$/, '');
+    return `${base}/boards/${encodeURIComponent(target.slug)}`;
+  }
+
+  async copyBoardLink(board?: BoardView | null): Promise<boolean> {
+    const url = this.buildBoardWebUrl(board);
+    if (!url) return false;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else if (typeof document !== 'undefined') {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (!ok) throw new Error('execCommand copy failed');
+      } else {
+        throw new Error('Clipboard unavailable');
+      }
+      void this.mobile.tapHaptic('light');
+      this.showToast('🔗 Ссылка на доску скопирована');
+      return true;
+    } catch {
+      this.showToast(`⚠️ Не удалось скопировать: ${url}`);
+      return false;
+    }
+  }
+
+  selectSimpleBoard(tabId: string | null): void {
+    this.selectedSimpleBoardId.set(tabId);
+    void this.mobile.tapHaptic('light');
+  }
+
+  async createSimpleBoard(title: string, icon = '📋'): Promise<SimpleBoardTab | null> {
+    const board = this.activeBoard();
+    const cleanTitle = title.trim();
+    if (!board || !cleanTitle || this.savingSimpleBoard()) return null;
+    const currentTabs = this.activeSimpleBoards();
+    if (currentTabs.length >= 16) {
+      this.showToast('⚠️ Максимум 16 Single Boards на одной доске');
+      return null;
+    }
+    const newTab: SimpleBoardTab = {
+      id: `simple-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle.slice(0, 48),
+      icon: icon.trim().slice(0, 8) || '📋',
+      pinnedNoteIds: [],
+      placements: {},
+      widgets: [],
+    };
+    const nextTabs = [...currentTabs, newTab];
+    this.savingSimpleBoard.set(true);
+    try {
+      const updated = await this.api.updateBoard(board.slug, { simpleBoards: nextTabs });
+      this.boards.update((prev) => prev.map((b) => (b.slug === updated.slug ? updated : b)));
+      this.selectedSimpleBoardId.set(newTab.id);
+      this.showToast(`${newTab.icon} Single Board «${newTab.title}» создан`);
+      return newTab;
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      this.savingSimpleBoard.set(false);
+    }
+  }
+
+  async deleteSimpleBoard(tabId: string): Promise<boolean> {
+    const board = this.activeBoard();
+    if (!board || this.savingSimpleBoard()) return false;
+    const currentTabs = this.activeSimpleBoards();
+    if (currentTabs.length <= 1) {
+      this.showToast('⚠️ Должна остаться хотя бы одна Single Board');
+      return false;
+    }
+    const nextTabs = currentTabs.filter((t) => t.id !== tabId);
+    this.savingSimpleBoard.set(true);
+    try {
+      const updated = await this.api.updateBoard(board.slug, { simpleBoards: nextTabs });
+      this.boards.update((prev) => prev.map((b) => (b.slug === updated.slug ? updated : b)));
+      if (this.selectedSimpleBoardId() === tabId) {
+        this.selectedSimpleBoardId.set(null);
+      }
+      this.showToast('🗑️ Single Board удалена');
+      return true;
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      this.savingSimpleBoard.set(false);
+    }
+  }
+
+  async toggleNoteInSimpleBoard(noteId: string, tabId: string, forcePin?: boolean): Promise<boolean> {
+    const board = this.activeBoard();
+    const note = this.notes().find((n) => n.id === noteId);
+    if (!board || !note) return false;
+    const currentTabs = this.activeSimpleBoards();
+    const target = currentTabs.find((t) => t.id === tabId);
+    if (!target) return false;
+    const alreadyPinned = target.pinnedNoteIds.includes(noteId);
+    const shouldPin = forcePin ?? !alreadyPinned;
+    if (shouldPin === alreadyPinned) return true;
+
+    const nextTabs: SimpleBoardTab[] = currentTabs.map((tab) => {
+      if (tab.id !== tabId) return tab;
+      const nextPlacements = { ...(tab.placements ?? {}) };
+      if (shouldPin) {
+        if (!nextPlacements[noteId]) {
+          nextPlacements[noteId] = { x: note.x ?? 320, y: note.y ?? 320 };
+        }
+        return {
+          ...tab,
+          pinnedNoteIds: tab.pinnedNoteIds.includes(noteId)
+            ? tab.pinnedNoteIds
+            : [...tab.pinnedNoteIds, noteId],
+          placements: nextPlacements,
+        };
+      }
+      delete nextPlacements[noteId];
+      return {
+        ...tab,
+        pinnedNoteIds: tab.pinnedNoteIds.filter((id) => id !== noteId),
+        placements: nextPlacements,
+      };
+    });
+
+    try {
+      const updated = await this.api.updateBoard(board.slug, { simpleBoards: nextTabs });
+      this.boards.update((prev) => prev.map((b) => (b.slug === updated.slug ? updated : b)));
+      this.showToast(
+        shouldPin
+          ? `${target.icon} Добавлено в «${target.title}»`
+          : `Убрано из «${target.title}»`,
+      );
+      return true;
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+      return false;
+    }
   }
 
   async loadNotes(slug: string, silent = false): Promise<void> {
@@ -869,6 +1088,10 @@ export class ChatWorkspaceStore implements OnDestroy {
       this.boards.update((prev) =>
         prev.map((b) => (b.slug === board.slug ? { ...b, notesCount: b.notesCount + 1 } : b)),
       );
+      const activeSbId = this.selectedSimpleBoardId();
+      if (activeSbId) {
+        void this.toggleNoteInSimpleBoard(created.id, activeSbId, true);
+      }
       void this.mobile.tapHaptic('medium');
       this.showToast(
         isTodo
@@ -882,16 +1105,24 @@ export class ChatWorkspaceStore implements OnDestroy {
     }
   }
 
-  async updateNoteContent(noteId: string, nextContent: string): Promise<boolean> {
-    const clean = nextContent.trim();
-    if (!clean) {
-      this.showToast('⚠️ Текст сообщения не может быть пустым');
+  async updateNote(payload: QuickNoteEditPayload): Promise<boolean> {
+    const current = this.notes().find((n) => n.id === payload.noteId);
+    const cleanContent = payload.content.trim();
+    const hasMedia = payload.media.length > 0;
+    const hasTodos = Boolean(current?.todoItems?.length);
+    if (!cleanContent && !hasMedia && !hasTodos) {
+      this.showToast('⚠️ Добавьте текст или скриншот');
       return false;
     }
-    this.savingEditId.set(noteId);
+    this.savingEditId.set(payload.noteId);
     this.error.set(null);
     try {
-      const updated = await this.api.updateNote(noteId, { content: clean });
+      const updated = await this.api.updateNote(payload.noteId, {
+        content: cleanContent,
+        actorId: payload.actorId ?? undefined,
+        tags: payload.tags,
+        media: payload.media,
+      });
       this.notes.update((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
       void this.mobile.tapHaptic('light');
       this.showToast('✏️ Сообщение обновлено');
@@ -902,6 +1133,62 @@ export class ChatWorkspaceStore implements OnDestroy {
     } finally {
       this.savingEditId.set(null);
     }
+  }
+
+  async deleteNote(noteId: string): Promise<boolean> {
+    const current = this.notes().find((n) => n.id === noteId);
+    const board = this.activeBoard();
+    if (!current || this.deletingNoteId()) return false;
+    this.deletingNoteId.set(noteId);
+    this.error.set(null);
+    try {
+      const res = await this.api.deleteNote(noteId);
+      this.notes.update((prev) => prev.filter((n) => n.id !== noteId));
+      if (board) {
+        this.boards.update((prev) =>
+          prev.map((b) => {
+            if (b.slug !== board.slug) return b;
+            const nextSimple = normalizeSimpleBoards(b.simpleBoards, b.width, b.height).map((tab) => {
+              const nextPlacements = { ...(tab.placements ?? {}) };
+              delete nextPlacements[noteId];
+              return {
+                ...tab,
+                pinnedNoteIds: tab.pinnedNoteIds.filter((id) => id !== noteId),
+                placements: nextPlacements,
+              };
+            });
+            return {
+              ...b,
+              notesCount: Math.max(0, b.notesCount - 1),
+              pinnedCount: current.isPinned ? Math.max(0, b.pinnedCount - 1) : b.pinnedCount,
+              simpleBoards: nextSimple,
+            };
+          }),
+        );
+      }
+      void this.mobile.tapHaptic('medium');
+      this.showToast(res.hidden ? '🙈 Запись скрыта' : '🗑️ Сообщение удалено');
+      return true;
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      this.deletingNoteId.set(null);
+    }
+  }
+
+  async uploadMediaFilesForEdit(files: FileList | File[]): Promise<BoardNoteMedia[]> {
+    const list = Array.from(files);
+    if (!list.length) return [];
+    const uploaded: BoardNoteMedia[] = [];
+    for (const file of list) {
+      try {
+        uploaded.push(await this.api.uploadMedia(file));
+      } catch (err) {
+        this.error.set(err instanceof Error ? err.message : String(err));
+      }
+    }
+    return uploaded;
   }
 
   async toggleTodoItem(noteId: string, todoId: string): Promise<void> {
@@ -979,6 +1266,18 @@ export class ChatWorkspaceStore implements OnDestroy {
 
   toggleTagFilter(tag: string): void {
     this.activeTag.update((curr) => (curr === tag ? null : tag));
+  }
+
+  applyUpdatedNote(updated: BoardNoteView): void {
+    this.notes.update((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+  }
+
+  notifyToast(msg: string): void {
+    this.showToast(msg);
+  }
+
+  notifyError(msg: string): void {
+    this.error.set(msg);
   }
 
   openLightbox(url: string, caption?: string | null): void {
