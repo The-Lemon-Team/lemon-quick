@@ -1,19 +1,28 @@
 const ENV_PRESETS = {
-  proxy: { boards: '/api', media: '', heroesAvatars: '/local/heroes-avatars.json', heroes: '/heroes-assets' },
+  proxy: {
+    boards: '/api',
+    boardsWeb: 'http://192.168.1.100:4260',
+    media: '',
+    heroesAvatars: '/local/heroes-avatars.json',
+    heroes: '/heroes-assets',
+  },
   lan: {
     boards: 'http://192.168.1.100:3060/api',
+    boardsWeb: 'http://192.168.1.100:4260',
     media: 'http://192.168.1.100:3005',
     heroesAvatars: 'http://192.168.1.100:3050/api/heroes',
     heroes: 'http://192.168.1.100:4250',
   },
   local: {
     boards: 'http://127.0.0.1:3060/api',
+    boardsWeb: 'http://127.0.0.1:4260',
     media: 'http://127.0.0.1:3005',
     heroesAvatars: 'http://127.0.0.1:3050/api/heroes',
     heroes: 'http://127.0.0.1:4250',
   },
   tailscale: {
     boards: 'http://100.72.50.18:3060/api',
+    boardsWeb: 'http://100.72.50.18:4260',
     media: 'http://100.72.50.18:3005',
     heroesAvatars: 'http://100.72.50.18:3050/api/heroes',
     heroes: 'http://100.72.50.18:4250',
@@ -123,6 +132,8 @@ const state = {
   notes: [],
   renderedSig: '',
   editingNoteId: null,
+  editDraft: null,
+  confirmDeleteNoteId: null,
   pendingMedia: [],
   sending: false,
 };
@@ -145,7 +156,18 @@ const el = {
   activeBoardCount: $('activeBoardCount'),
   homeHeadTitle: $('homeHeadTitle'),
   homeTotalCount: $('homeTotalCount'),
+  copyBoardLinkBtn: $('copyBoardLinkBtn'),
+  newBoardBtn: $('newBoardBtn'),
   backToChatBtn: $('backToChatBtn'),
+  singleBoardsBar: $('singleBoardsBar'),
+  createBoardModal: $('createBoardModal'),
+  createBoardClose: $('createBoardClose'),
+  newBoardTitleInput: $('newBoardTitleInput'),
+  newBoardModeSelect: $('newBoardModeSelect'),
+  newBoardPrivateInput: $('newBoardPrivateInput'),
+  newBoardAgentsInput: $('newBoardAgentsInput'),
+  createBoardCancelBtn: $('createBoardCancelBtn'),
+  createBoardSubmitBtn: $('createBoardSubmitBtn'),
   homeSearchInput: $('homeSearchInput'),
   envPickerBtn: $('envPickerBtn'),
   envLabel: $('envLabel'),
@@ -653,6 +675,8 @@ function renderHeader() {
   el.homeBtn.title = isHome ? 'Вернуться в чат' : 'Главная: список досок (Esc)';
   el.chatTitleBtn.classList.toggle('hidden', isHome);
   el.homeHeadTitle.classList.toggle('hidden', !isHome);
+  el.copyBoardLinkBtn?.classList.toggle('hidden', isHome || !board);
+  el.newBoardBtn?.classList.toggle('hidden', !isHome);
   el.backToChatBtn.classList.toggle('hidden', !isHome || !board);
 
   document.title = isHome
@@ -779,7 +803,37 @@ function renderHomeFolders() {
   el.homeFolderPills.appendChild(frag);
 }
 
+function isSingleBoard(board) {
+  return board?.boardMode === 'SIMPLE' || board?.boardMode === 'DESKTOP';
+}
+
+function renderSingleBoardsBar() {
+  if (!el.singleBoardsBar) return;
+  const singles = state.boards.filter(isSingleBoard);
+  if (!singles.length) {
+    el.singleBoardsBar.classList.add('hidden');
+    el.singleBoardsBar.innerHTML = '';
+    return;
+  }
+  el.singleBoardsBar.classList.remove('hidden');
+  el.singleBoardsBar.innerHTML = '';
+  const lbl = document.createElement('span');
+  lbl.className = 'single-boards-bar__label';
+  lbl.textContent = '🧩 Single:';
+  el.singleBoardsBar.appendChild(lbl);
+  for (const b of singles.slice(0, 8)) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = `single-board-chip${b.slug === state.activeSlug ? ' is-active' : ''}`;
+    chip.textContent = b.title;
+    chip.title = `Открыть Single Board «${b.title}»`;
+    chip.addEventListener('click', () => openBoardFromHome(b.slug));
+    el.singleBoardsBar.appendChild(chip);
+  }
+}
+
 function renderHomeBoards() {
+  renderSingleBoardsBar();
   const q = el.homeSearchInput.value.trim().toLowerCase();
   const modeFilter = state.boardFilter;
   const folderFilter = state.folderFilter || 'all';
@@ -791,8 +845,9 @@ function renderHomeBoards() {
     }
     if (modeFilter === 'favorite' && !b.isFavorite) return false;
     if (modeFilter === 'PRIVATE' && b.privacy !== 'PRIVATE') return false;
+    if (modeFilter === 'SIMPLE' && !isSingleBoard(b)) return false;
     if (
-      ['DIARY', 'HORIZONTAL_TIMELINE', 'VERTICAL_TIMELINE', 'SIMPLE'].includes(modeFilter) &&
+      ['DIARY', 'HORIZONTAL_TIMELINE', 'VERTICAL_TIMELINE'].includes(modeFilter) &&
       b.boardMode !== modeFilter
     ) {
       return false;
@@ -1031,30 +1086,137 @@ function renderFeed(scrollTopReset = false, force = false) {
     body.appendChild(head);
 
     if (state.editingNoteId === note.id) {
+      if (!state.editDraft || state.editDraft.noteId !== note.id) {
+        state.editDraft = {
+          noteId: note.id,
+          content: note.content || '',
+          actorId: note.actorId || '',
+          tagsText: (note.tags || []).map((t) => `#${t}`).join(', '),
+          media: Array.isArray(note.media) ? note.media.map((m) => ({ ...m })) : [],
+        };
+      }
+      const draft = state.editDraft;
       const editBox = document.createElement('div');
       editBox.className = 'inline-edit-box';
+
+      const metaRow = document.createElement('div');
+      metaRow.className = 'inline-edit-meta';
+
+      const actorSelect = document.createElement('select');
+      actorSelect.className = 'inline-edit-select';
+      actorSelect.title = 'Персонаж сообщения';
+      for (const a of state.actors) {
+        const opt = document.createElement('option');
+        opt.value = a.id;
+        opt.textContent = a.name;
+        if (a.id === draft.actorId) opt.selected = true;
+        actorSelect.appendChild(opt);
+      }
+      actorSelect.addEventListener('change', () => {
+        draft.actorId = actorSelect.value;
+      });
+
+      const tagsInput = document.createElement('input');
+      tagsInput.type = 'text';
+      tagsInput.className = 'inline-edit-tags';
+      tagsInput.placeholder = '#теги через запятую';
+      tagsInput.value = draft.tagsText;
+      tagsInput.addEventListener('input', () => {
+        draft.tagsText = tagsInput.value;
+      });
+
+      metaRow.append(actorSelect, tagsInput);
+
       const editInput = document.createElement('textarea');
       editInput.className = 'inline-edit-input';
-      editInput.value = note.content || '';
+      editInput.value = draft.content;
+      editInput.addEventListener('input', () => {
+        draft.content = editInput.value;
+      });
+      editInput.addEventListener('paste', async (e) => {
+        const items = e.clipboardData?.items;
+        if (!items) return;
+        for (const item of items) {
+          if (item.type.startsWith('image/')) {
+            e.preventDefault();
+            const file = item.getAsFile();
+            if (file) {
+              try {
+                const uploaded = await uploadImageFile(file);
+                draft.media.push(uploaded);
+                renderFeed(false, true);
+                showToast('📷 Скриншот добавлен в сообщение');
+              } catch (err) {
+                showToast(`⚠️ ${err.message}`);
+              }
+            }
+          }
+        }
+      });
       editInput.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
           e.preventDefault();
           openLinkModalFor(editInput);
         } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
           e.preventDefault();
-          saveNoteEdit(note, editInput.value);
+          saveNoteEdit(note, draft);
         } else if (e.key === 'Escape') {
           e.stopPropagation();
           state.editingNoteId = null;
+          state.editDraft = null;
           renderFeed(false, true);
         }
       });
+
+      const editMediaRow = document.createElement('div');
+      editMediaRow.className = `media-preview${draft.media.length ? '' : ' hidden'}`;
+      for (let i = 0; i < draft.media.length; i++) {
+        const m = draft.media[i];
+        const chip = document.createElement('div');
+        chip.className = 'media-chip';
+        const img = document.createElement('img');
+        img.src = resolveMediaUrl(m.thumbnailUrl || m.url);
+        img.alt = m.caption || 'скриншот';
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'media-chip__rm';
+        rm.textContent = '×';
+        rm.title = 'Убрать изображение';
+        rm.addEventListener('click', () => {
+          draft.media.splice(i, 1);
+          renderFeed(false, true);
+        });
+        chip.append(img, rm);
+        editMediaRow.appendChild(chip);
+      }
 
       const bar = document.createElement('div');
       bar.className = 'inline-edit-bar';
       const hint = document.createElement('span');
       hint.className = 'inline-edit-hint';
-      hint.textContent = 'Ctrl+K — ссылка · Ctrl+Enter — сохранить';
+      hint.textContent = 'Ctrl+V — скрин · Ctrl+Enter — сохранить';
+
+      const imgLabel = document.createElement('label');
+      imgLabel.className = 'tool-btn';
+      imgLabel.title = 'Добавить изображение';
+      imgLabel.textContent = '📷';
+      const imgInput = document.createElement('input');
+      imgInput.type = 'file';
+      imgInput.accept = 'image/*';
+      imgInput.multiple = true;
+      imgInput.hidden = true;
+      imgInput.addEventListener('change', async () => {
+        for (const f of Array.from(imgInput.files || [])) {
+          try {
+            const uploaded = await uploadImageFile(f);
+            draft.media.push(uploaded);
+          } catch (err) {
+            showToast(`⚠️ ${err.message}`);
+          }
+        }
+        renderFeed(false, true);
+      });
+      imgLabel.appendChild(imgInput);
 
       const linkBtn = document.createElement('button');
       linkBtn.type = 'button';
@@ -1069,6 +1231,7 @@ function renderFeed(scrollTopReset = false, force = false) {
       cancelBtn.textContent = 'Отмена';
       cancelBtn.addEventListener('click', () => {
         state.editingNoteId = null;
+        state.editDraft = null;
         renderFeed(false, true);
       });
 
@@ -1076,10 +1239,10 @@ function renderFeed(scrollTopReset = false, force = false) {
       saveBtn.type = 'button';
       saveBtn.className = 'mini-pill mini-pill--accent';
       saveBtn.textContent = 'Сохранить';
-      saveBtn.addEventListener('click', () => saveNoteEdit(note, editInput.value));
+      saveBtn.addEventListener('click', () => saveNoteEdit(note, draft));
 
-      bar.append(hint, linkBtn, cancelBtn, saveBtn);
-      editBox.append(editInput, bar);
+      bar.append(hint, imgLabel, linkBtn, cancelBtn, saveBtn);
+      editBox.append(metaRow, editInput, editMediaRow, bar);
       body.appendChild(editBox);
       setTimeout(() => editInput.focus(), 20);
     } else {
@@ -1161,14 +1324,39 @@ function renderFeed(scrollTopReset = false, force = false) {
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
     editBtn.className = 'lemon-chat-edit-btn';
-    editBtn.title = 'Редактировать текст / добавить ссылку (Ctrl+K)';
+    editBtn.title = 'Редактировать текст, персонажа, теги или скриншот';
     editBtn.textContent = '✏️';
     editBtn.addEventListener('click', () => {
-      state.editingNoteId = state.editingNoteId === note.id ? null : note.id;
+      const opening = state.editingNoteId !== note.id;
+      state.editingNoteId = opening ? note.id : null;
+      state.editDraft = null;
+      state.confirmDeleteNoteId = null;
       renderFeed(false, true);
     });
 
-    actions.append(pinBtn, editBtn);
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    const isConfirmingDel = state.confirmDeleteNoteId === note.id;
+    delBtn.className = `lemon-chat-del-btn${isConfirmingDel ? ' is-confirm' : ''}`;
+    delBtn.title = isConfirmingDel ? 'Нажмите ещё раз для удаления' : 'Удалить сообщение';
+    delBtn.textContent = isConfirmingDel ? 'Удалить?' : '🗑️';
+    delBtn.addEventListener('click', () => {
+      if (state.confirmDeleteNoteId === note.id) {
+        state.confirmDeleteNoteId = null;
+        void deleteNote(note);
+      } else {
+        state.confirmDeleteNoteId = note.id;
+        renderFeed(false, true);
+        setTimeout(() => {
+          if (state.confirmDeleteNoteId === note.id) {
+            state.confirmDeleteNoteId = null;
+            renderFeed(false, true);
+          }
+        }, 4000);
+      }
+    });
+
+    actions.append(pinBtn, editBtn, delBtn);
     article.append(av, body, actions);
     frag.appendChild(article);
   }
@@ -1476,24 +1664,119 @@ async function sendMessage() {
   }
 }
 
-async function saveNoteEdit(note, nextContent) {
-  const clean = nextContent.trim();
-  if (!clean) {
-    showToast('⚠️ Текст не может быть пустым');
+async function saveNoteEdit(note, draftOrContent) {
+  const isDraft = typeof draftOrContent === 'object' && draftOrContent !== null;
+  const clean = (isDraft ? draftOrContent.content : draftOrContent || '').trim();
+  const media = isDraft ? draftOrContent.media || [] : undefined;
+  if (!clean && (!media || !media.length)) {
+    showToast('⚠️ Добавьте текст или изображение');
     return;
+  }
+  const payload = { content: clean };
+  if (isDraft) {
+    if (draftOrContent.actorId) payload.actorId = draftOrContent.actorId;
+    payload.tags = (draftOrContent.tagsText || '')
+      .split(/[\s,]+/)
+      .map((t) => t.trim().replace(/^#/, ''))
+      .filter(Boolean);
+    payload.media = media;
   }
   try {
     const updated = await apiFetch(`/notes/${encodeURIComponent(note.id)}`, {
       method: 'PATCH',
-      body: JSON.stringify({ content: clean }),
+      body: JSON.stringify(payload),
     });
     state.notes = state.notes.map((n) => (n.id === updated.id ? updated : n));
     if (state.activeSlug) {
       notesCache.set(state.activeSlug, { notes: state.notes, fetchedAt: Date.now() });
     }
     state.editingNoteId = null;
+    state.editDraft = null;
     renderFeed(false, true);
     showToast('✏️ Сообщение обновлено');
+  } catch (err) {
+    showToast(`⚠️ ${err.message}`);
+  }
+}
+
+async function deleteNote(note) {
+  try {
+    await apiFetch(`/notes/${encodeURIComponent(note.id)}`, { method: 'DELETE' });
+    state.notes = state.notes.filter((n) => n.id !== note.id);
+    const b = activeBoard();
+    if (b && b.notesCount > 0) b.notesCount -= 1;
+    if (state.activeSlug) {
+      notesCache.set(state.activeSlug, { notes: state.notes, fetchedAt: Date.now() });
+    }
+    renderHeader();
+    renderFeed(false, true);
+    tapHaptic('MEDIUM');
+    showToast('🗑️ Сообщение удалено');
+  } catch (err) {
+    showToast(`⚠️ ${err.message}`);
+  }
+}
+
+async function copyActiveBoardLink() {
+  const board = activeBoard();
+  if (!board) return;
+  const base = (envCfg().boardsWeb || 'http://192.168.1.100:4260').replace(/\/+$/, '');
+  const url = `${base}/boards/${encodeURIComponent(board.slug)}`;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    tapHaptic('LIGHT');
+    showToast('🔗 Ссылка на доску скопирована');
+  } catch {
+    showToast(`🔗 ${url}`);
+  }
+}
+
+function openCreateBoardModal() {
+  if (!el.createBoardModal) return;
+  el.newBoardTitleInput.value = '';
+  el.newBoardModeSelect.value = 'DIARY';
+  el.newBoardPrivateInput.checked = false;
+  el.newBoardAgentsInput.checked = true;
+  el.createBoardModal.classList.remove('hidden');
+  setTimeout(() => el.newBoardTitleInput.focus(), 30);
+}
+
+function closeCreateBoardModal() {
+  el.createBoardModal?.classList.add('hidden');
+}
+
+async function submitCreateBoard() {
+  const title = (el.newBoardTitleInput?.value || '').trim();
+  if (!title) {
+    showToast('⚠️ Введите название доски');
+    el.newBoardTitleInput?.focus();
+    return;
+  }
+  const boardMode = el.newBoardModeSelect?.value || 'DIARY';
+  const privacy = el.newBoardPrivateInput?.checked ? 'PRIVATE' : 'PUBLIC';
+  const agentsAllowed = Boolean(el.newBoardAgentsInput?.checked);
+  try {
+    const created = await apiFetch('/boards', {
+      method: 'POST',
+      body: JSON.stringify({ title, boardMode, privacy, agentsAllowed }),
+    });
+    closeCreateBoardModal();
+    state.boards = sortBoards([created, ...state.boards.filter((b) => b.slug !== created.slug)]);
+    renderHomeBoards();
+    await selectBoard(created.slug);
+    setView('chat');
+    showToast(`✨ Доска «${created.title}» создана`);
   } catch (err) {
     showToast(`⚠️ ${err.message}`);
   }
@@ -1784,6 +2067,17 @@ el.lightbox.addEventListener('click', (e) => {
   lightboxDownOnBackdrop = false;
 });
 el.lightboxClose.addEventListener('click', closeLightbox);
+el.copyBoardLinkBtn?.addEventListener('click', copyActiveBoardLink);
+el.newBoardBtn?.addEventListener('click', openCreateBoardModal);
+el.createBoardClose?.addEventListener('click', closeCreateBoardModal);
+el.createBoardCancelBtn?.addEventListener('click', closeCreateBoardModal);
+el.createBoardSubmitBtn?.addEventListener('click', submitCreateBoard);
+el.newBoardTitleInput?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    void submitCreateBoard();
+  }
+});
 
 document.addEventListener('keydown', (e) => {
   if (e.altKey && e.key === 'ArrowLeft' && state.view === 'chat') {

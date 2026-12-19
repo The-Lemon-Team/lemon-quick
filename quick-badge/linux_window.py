@@ -90,11 +90,13 @@ class ManagedServer:
 
 
 class QuickBadgeWindow(Gtk.ApplicationWindow):
-    def __init__(self, app: Gtk.Application, url: str, always_on_top: bool = True) -> None:
-        super().__init__(application=app, title="🍋 Lemon Quick Badge")
+    def __init__(self, app: Gtk.Application, url: str, always_on_top: bool = False) -> None:
+        super().__init__(application=app, title="🍋 Lemon Quick · Доски и Чат")
         self.always_on_top = always_on_top
+        self._normal_size = (1060, 760)
+        self._compact_mode = False
 
-        self.set_default_size(420, 740)
+        self.set_default_size(1060, 760)
         self.set_size_request(340, 480)
         self.set_keep_above(always_on_top)
         if ICON_PATH.exists():
@@ -124,6 +126,11 @@ class QuickBadgeWindow(Gtk.ApplicationWindow):
                 window.webkit.messageHandlers.lemonShell.postMessage(
                   JSON.stringify({{ cmd: 'set_always_on_top', enabled: Boolean(enabled) }})
                 );
+              }},
+              invoke(cmd, args) {{
+                window.webkit.messageHandlers.lemonShell.postMessage(
+                  JSON.stringify({{ cmd: String(cmd || ''), ...(args || {{}}) }})
+                );
               }}
             }};
             """,
@@ -134,7 +141,130 @@ class QuickBadgeWindow(Gtk.ApplicationWindow):
         )
         ucm.add_script(init_script)
 
+        # Replace broken WebKit2/XWayland native GTK tooltips with crisp in-page HTML tooltips
+        tooltip_script = WebKit2.UserScript(
+            """
+            (() => {
+              if (window.__lemonLinuxTooltipInstalled) return;
+              window.__lemonLinuxTooltipInstalled = true;
+              let tipEl = null;
+              let timer = null;
+              let activeTarget = null;
+
+              const ensureTip = () => {
+                if (tipEl && tipEl.isConnected) return tipEl;
+                tipEl = document.createElement('div');
+                tipEl.id = 'lemon-linux-tooltip';
+                Object.assign(tipEl.style, {
+                  position: 'fixed',
+                  zIndex: '2147483647',
+                  pointerEvents: 'none',
+                  maxWidth: '280px',
+                  padding: '5px 9px',
+                  borderRadius: '8px',
+                  fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+                  fontSize: '11.5px',
+                  fontWeight: '600',
+                  lineHeight: '1.35',
+                  color: '#f8fafc',
+                  background: 'rgba(17, 20, 28, 0.96)',
+                  border: '1px solid rgba(255, 255, 255, 0.14)',
+                  boxShadow: '0 8px 20px rgba(0, 0, 0, 0.45)',
+                  opacity: '0',
+                  transition: 'opacity 90ms ease',
+                  whiteSpace: 'normal',
+                  wordBreak: 'break-word',
+                  display: 'none',
+                });
+                (document.body || document.documentElement).appendChild(tipEl);
+                return tipEl;
+              };
+
+              const hide = () => {
+                if (timer) {
+                  clearTimeout(timer);
+                  timer = null;
+                }
+                activeTarget = null;
+                if (tipEl) {
+                  tipEl.style.opacity = '0';
+                  tipEl.style.display = 'none';
+                }
+              };
+
+              const positionTip = (el, target) => {
+                const rect = target.getBoundingClientRect();
+                el.style.display = 'block';
+                el.style.left = '0px';
+                el.style.top = '0px';
+                const tipRect = el.getBoundingClientRect();
+                const margin = 8;
+                let left = rect.left + rect.width / 2 - tipRect.width / 2;
+                left = Math.max(margin, Math.min(window.innerWidth - tipRect.width - margin, left));
+                let top = rect.bottom + 6;
+                if (top + tipRect.height + margin > window.innerHeight) {
+                  top = Math.max(margin, rect.top - tipRect.height - 6);
+                }
+                el.style.left = Math.round(left) + 'px';
+                el.style.top = Math.round(top) + 'px';
+                el.style.opacity = '1';
+              };
+
+              document.addEventListener('mouseover', (ev) => {
+                const el = ev.target && ev.target.closest ? ev.target.closest('[title], [data-lemon-tip]') : null;
+                if (!el) {
+                  hide();
+                  return;
+                }
+                const rawTitle = el.getAttribute('title');
+                if (rawTitle !== null) {
+                  if (rawTitle.trim()) {
+                    el.setAttribute('data-lemon-tip', rawTitle);
+                  } else {
+                    el.removeAttribute('data-lemon-tip');
+                  }
+                  el.removeAttribute('title');
+                }
+                const text = el.getAttribute('data-lemon-tip');
+                if (!text) {
+                  hide();
+                  return;
+                }
+                if (activeTarget === el) return;
+                hide();
+                activeTarget = el;
+                timer = setTimeout(() => {
+                  if (activeTarget !== el || !el.isConnected) return;
+                  const tip = ensureTip();
+                  tip.textContent = el.getAttribute('data-lemon-tip') || '';
+                  if (!tip.textContent) return;
+                  positionTip(tip, el);
+                }, 320);
+              }, true);
+
+              document.addEventListener('mouseout', (ev) => {
+                if (!activeTarget) return;
+                const rel = ev.relatedTarget;
+                if (rel && activeTarget.contains && activeTarget.contains(rel)) return;
+                hide();
+              }, true);
+
+              window.addEventListener('mousedown', hide, true);
+              window.addEventListener('keydown', hide, true);
+              window.addEventListener('scroll', hide, true);
+              window.addEventListener('blur', hide);
+            })();
+            """,
+            WebKit2.UserContentInjectedFrames.TOP_FRAME,
+            WebKit2.UserScriptInjectionTime.END,
+            None,
+            None,
+        )
+        ucm.add_script(tooltip_script)
+
         self.webview = WebKit2.WebView(web_context=context, user_content_manager=ucm)
+        self.webview.set_has_tooltip(False)
+        self.webview.connect("query-tooltip", lambda *_args: False)
         settings = self.webview.get_settings()
         settings.set_enable_javascript(True)
         settings.set_enable_html5_local_storage(True)
@@ -165,9 +295,23 @@ class QuickBadgeWindow(Gtk.ApplicationWindow):
             payload = json.loads(js_result.get_js_value().to_string())
         except Exception:
             return
-        if payload.get("cmd") == "set_always_on_top":
+        cmd = payload.get("cmd")
+        if cmd == "set_always_on_top":
             self.always_on_top = bool(payload.get("enabled"))
             self.set_keep_above(self.always_on_top)
+        elif cmd == "set_compact_mode":
+            compact = bool(payload.get("compact"))
+            if compact == self._compact_mode:
+                return
+            self._compact_mode = compact
+            if compact:
+                w, h = self.get_size()
+                if w >= 600:
+                    self._normal_size = (w, h)
+                self.unmaximize()
+                self.resize(420, 740)
+            else:
+                self.resize(self._normal_size[0], self._normal_size[1])
 
     def _open_external(self, uri: str) -> None:
         if uri.startswith(("http://", "https://")):
@@ -213,7 +357,7 @@ class LemonQuickBadgeApp(Gtk.Application):
             self.win.set_keep_above(self.win.always_on_top)
             return
         self.server.ensure_running()
-        self.win = QuickBadgeWindow(self, self.url, always_on_top=True)
+        self.win = QuickBadgeWindow(self, self.url, always_on_top=False)
         self.win.connect("destroy", self._on_win_destroy)
 
     def _on_win_destroy(self, _win) -> None:

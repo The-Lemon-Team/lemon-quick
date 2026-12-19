@@ -11,9 +11,28 @@ const require = createRequire(import.meta.url);
 const port = Number(process.env.BADGE_PORT || 4271);
 const host = process.env.BADGE_HOST || '127.0.0.1';
 const boardsApi = new URL(process.env.LEMON_BOARDS_API_URL || 'http://192.168.1.100:3060');
+const busApi = new URL(process.env.LEMON_BUS_API_URL || 'http://192.168.1.100:3000');
 const mediaHub = new URL(process.env.LEMON_MEDIA_HUB_URL || 'http://192.168.1.100:3005');
 const heroesApi = new URL(process.env.LEMON_HEROES_API_URL || 'http://192.168.1.100:3050');
 const heroesWeb = new URL(process.env.LEMON_HEROES_WEB_URL || 'http://192.168.1.100:4250');
+
+function resolveWebRoot() {
+  if ((process.env.BADGE_UI || '').toLowerCase() === 'legacy') {
+    return { dir: __dirname, mode: 'legacy-badge' };
+  }
+  const candidates = [
+    path.join(__dirname, 'browser'),
+    path.resolve(__dirname, '..', 'dist', 'timelines-chat', 'browser'),
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'index.html'))) {
+      return { dir, mode: 'angular' };
+    }
+  }
+  return { dir: __dirname, mode: 'legacy-badge' };
+}
+
+const webRoot = resolveWebRoot();
 
 // Reuse TCP connections across all upstream proxy requests
 const keepAliveAgent = new http.Agent({ keepAlive: true, maxSockets: 16, keepAliveMsecs: 30_000 });
@@ -46,10 +65,18 @@ const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
   '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
@@ -399,6 +426,11 @@ const server = http.createServer(async (req, res) => {
     proxyRequest(req, res, boardsApi, rawUrl);
     return;
   }
+  if (rawUrl.startsWith('/bus-api/') || rawUrl === '/bus-api') {
+    const targetPath = `/api/bus${rawUrl.slice('/bus-api'.length)}`;
+    proxyRequest(req, res, busApi, targetPath);
+    return;
+  }
   if (rawUrl.startsWith('/heroes-api/')) {
     proxyRequest(req, res, heroesApi, `/api${rawUrl.slice('/heroes-api'.length)}`);
     return;
@@ -414,11 +446,23 @@ const server = http.createServer(async (req, res) => {
   }
 
   const cleanPath = decodeURIComponent(rawUrl.split('?')[0]);
-  const filePath = path.join(__dirname, cleanPath === '/' ? 'index.html' : cleanPath);
-  if (!filePath.startsWith(__dirname) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-    res.writeHead(404);
-    res.end('Not found');
+  const relPath = cleanPath === '/' ? 'index.html' : cleanPath.replace(/^\/+/, '');
+  let filePath = path.resolve(webRoot.dir, relPath);
+  const insideRoot = filePath === webRoot.dir || filePath.startsWith(webRoot.dir + path.sep);
+  if (!insideRoot) {
+    res.writeHead(403);
+    res.end('Forbidden');
     return;
+  }
+  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    // SPA fallback for Angular client-side routes
+    if (webRoot.mode === 'angular' && !path.extname(relPath)) {
+      filePath = path.join(webRoot.dir, 'index.html');
+    } else {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
   }
   const ext = path.extname(filePath).toLowerCase();
   res.writeHead(200, {
@@ -429,5 +473,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, host, () => {
-  console.log(`[lemon-quick-badge] http://${host}:${port} -> boards ${boardsApi.origin}`);
+  console.log(`[lemon-quick] (${webRoot.mode}) http://${host}:${port} -> boards ${boardsApi.origin}, root ${webRoot.dir}`);
 });

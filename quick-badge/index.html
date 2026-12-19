@@ -55,6 +55,22 @@
 
         <div class="badge-head__actions">
           <button
+            id="copyBoardLinkBtn"
+            type="button"
+            class="mini-icon"
+            title="Скопировать ссылку на доску в Lemon Boards"
+          >
+            🔗
+          </button>
+          <button
+            id="newBoardBtn"
+            type="button"
+            class="mini-pill mini-pill--accent hidden"
+            title="Создать новую доску"
+          >
+            ＋ Доска
+          </button>
+          <button
             id="backToChatBtn"
             type="button"
             class="mini-pill mini-pill--accent hidden"
@@ -122,9 +138,10 @@
               <button type="button" class="f-pill" data-board-filter="DIARY">📓 Дневник</button>
               <button type="button" class="f-pill" data-board-filter="HORIZONTAL_TIMELINE">🌍 Земля</button>
               <button type="button" class="f-pill" data-board-filter="VERTICAL_TIMELINE">💨 Воздух</button>
-              <button type="button" class="f-pill" data-board-filter="SIMPLE">🧩 Доска</button>
+              <button type="button" class="f-pill" data-board-filter="SIMPLE">🧩 Single</button>
               <button type="button" class="f-pill" data-board-filter="PRIVATE">🔒 Приватные</button>
             </div>
+            <div id="singleBoardsBar" class="single-boards-bar hidden" aria-label="Быстрый доступ к Single Boards"></div>
           </div>
 
           <div id="homeBoardsList" class="home-boards-list scroll-thin" role="listbox" aria-label="Список досок"></div>
@@ -247,6 +264,43 @@
           <div class="modal-actions">
             <button id="linkCancelBtn" type="button" class="mini-pill">Отмена</button>
             <button id="linkApplyBtn" type="button" class="mini-pill mini-pill--accent">Вставить</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Create Board Modal (LQ-3) -->
+      <div id="createBoardModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Создать доску">
+        <div class="modal-card">
+          <div class="modal-head">
+            <span class="modal-title">✨ Новая доска</span>
+            <button id="createBoardClose" type="button" class="mini-icon" aria-label="Закрыть">✕</button>
+          </div>
+          <label class="modal-field">
+            <span>Название</span>
+            <input id="newBoardTitleInput" type="text" class="modal-input" placeholder="Например: Идеи интерфейса" autocomplete="off" />
+          </label>
+          <label class="modal-field">
+            <span>Тип доски</span>
+            <select id="newBoardModeSelect" class="modal-input">
+              <option value="DIARY">📓 Дневник</option>
+              <option value="SIMPLE">🧩 Single Board (Простая доска)</option>
+              <option value="HORIZONTAL_TIMELINE">🌍 Земля (Горизонтальный)</option>
+              <option value="VERTICAL_TIMELINE">💨 Воздух (Вертикальный)</option>
+            </select>
+          </label>
+          <div class="modal-toggle-row">
+            <label class="modal-check">
+              <input id="newBoardPrivateInput" type="checkbox" />
+              <span>🔒 Приватная (только для меня)</span>
+            </label>
+            <label class="modal-check">
+              <input id="newBoardAgentsInput" type="checkbox" checked />
+              <span>🤖 Доступна агентам (MCP)</span>
+            </label>
+          </div>
+          <div class="modal-actions">
+            <button id="createBoardCancelBtn" type="button" class="mini-pill">Отмена</button>
+            <button id="createBoardSubmitBtn" type="button" class="mini-pill mini-pill--accent">Создать</button>
           </div>
         </div>
       </div>

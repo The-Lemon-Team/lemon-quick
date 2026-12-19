@@ -15,7 +15,7 @@
   --qb-muted: #766e85;
   --qb-line: rgba(124, 58, 237, 0.12);
   --qb-surface: #ffffff;
-  --qb-surface-hover: #fbf9ff;
+  --qb-surface-hover: #f3eeff;
   --qb-soft: rgba(124, 58, 237, 0.07);
   --qb-soft-hover: rgba(124, 58, 237, 0.14);
   --qb-popover-bg: #ffffff;
@@ -433,12 +433,11 @@ body {
   font: inherit;
   content-visibility: auto;
   contain-intrinsic-size: 0 70px;
-  transition: transform 110ms ease, background 120ms ease, border-color 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease;
 }
 .home-board-card:hover {
   background: var(--qb-surface-hover);
-  border-color: rgba(139, 92, 246, 0.42);
-  transform: translateY(-1px);
+  border-color: rgba(139, 92, 246, 0.45);
 }
 .home-board-card.is-active {
   border-color: var(--qb-accent);
@@ -1384,4 +1383,93 @@ body {
   font-weight: 700;
   white-space: nowrap;
   box-shadow: 0 12px 26px -10px rgba(0, 0, 0, 0.65);
+}
+
+/* ───────── LQ-1..LQ-5 additions ───────── */
+.single-boards-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 2px 0;
+  scrollbar-width: none;
+}
+.single-boards-bar::-webkit-scrollbar {
+  display: none;
+}
+.single-boards-bar__label {
+  flex: none;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--qb-muted);
+}
+.single-board-chip {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--qb-line);
+  background: var(--qb-soft);
+  color: var(--qb-ink);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.single-board-chip:hover,
+.single-board-chip.is-active {
+  background: var(--qb-accent);
+  border-color: transparent;
+  color: #fff;
+}
+.inline-edit-meta {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+.inline-edit-select,
+.inline-edit-tags {
+  min-width: 0;
+  flex: 1;
+  padding: 4px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--qb-line);
+  background: var(--qb-surface);
+  color: var(--qb-ink);
+  font: inherit;
+  font-size: 11px;
+}
+.lemon-chat-del-btn {
+  border: 0;
+  background: transparent;
+  color: var(--qb-muted);
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+.lemon-chat-del-btn:hover {
+  background: rgba(225, 29, 72, 0.14);
+  color: #e11d48;
+}
+.lemon-chat-del-btn.is-confirm {
+  background: #e11d48;
+  color: #fff;
+  font-weight: 700;
+  padding: 2px 7px;
+}
+.modal-toggle-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.modal-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--qb-ink);
+  cursor: pointer;
 }

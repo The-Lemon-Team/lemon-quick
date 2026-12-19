@@ -18,7 +18,7 @@ mkdir -p \
   "$STAGE_DIR/usr/share/applications" \
   "$STAGE_DIR/usr/share/icons/hicolor/scalable/apps"
 
-# Copy app files
+# Copy app files (unified Angular bundle + Linux GTK shell + legacy fallback)
 cp "$SCRIPT_DIR/index.html" \
    "$SCRIPT_DIR/styles.css" \
    "$SCRIPT_DIR/app.js" \
@@ -33,6 +33,13 @@ cp "$SCRIPT_DIR/index.html" \
    "$SCRIPT_DIR/icon-512-maskable.png" \
    "$SCRIPT_DIR/manifest.webmanifest" \
    "$STAGE_DIR/usr/lib/$PKG_NAME/"
+
+ANGULAR_DIST="$ROOT_DIR/dist/timelines-chat/browser"
+if [[ ! -f "$ANGULAR_DIST/index.html" ]]; then
+  echo "Building Angular bundle for unified Linux app..."
+  npm --prefix "$ROOT_DIR" run build
+fi
+cp -r "$ANGULAR_DIST" "$STAGE_DIR/usr/lib/$PKG_NAME/browser"
 
 chmod 755 "$STAGE_DIR/usr/lib/$PKG_NAME/linux_window.py"
 
