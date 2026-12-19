@@ -71,6 +71,7 @@ export class BoardInfoModalComponent implements OnInit {
   readonly uploadingLogo = input(false);
 
   readonly close = output<void>();
+  readonly copyLink = output<BoardView>();
   readonly saveBoard = output<{ slug: string; patch: UpdateBoardInput }>();
   readonly uploadLogo = output<{ slug: string; file: File }>();
   readonly assignFolder = output<{ board: BoardView; folderId: string | null }>();
@@ -84,6 +85,12 @@ export class BoardInfoModalComponent implements OnInit {
   readonly draftIcon = signal<string>('');
   readonly draftLogoUrl = signal<string | null>(null);
   readonly draftAccent = signal<string>('#7c3aed');
+  readonly boardWebUrl = computed(() => {
+    const b = this.board();
+    const base = this.env.boardsWebBase().replace(/\/+$/, '');
+    return `${base}/boards/${encodeURIComponent(b.slug)}`;
+  });
+
   readonly editMode = signal(false);
 
   private syncedSlug = '';

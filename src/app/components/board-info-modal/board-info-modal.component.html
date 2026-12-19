@@ -95,6 +95,16 @@
                 </button>
               }
             </div>
+            <div class="mt-2.5 flex items-center gap-2 rounded-xl border px-2.5 py-1.5" style="border-color: var(--tc-divider)">
+              <span class="chat-muted min-w-0 flex-1 truncate font-mono text-[10.5px]">{{ boardWebUrl() }}</span>
+              <button
+                type="button"
+                class="cartoon-pill-btn cartoon-pill-btn--active shrink-0 rounded-lg px-2.5 py-1 text-[10.5px] font-bold"
+                (click)="copyLink.emit(b)"
+              >
+                🔗 Скопировать ссылку
+              </button>
+            </div>
           </div>
         } @else {
           <div class="min-w-0 flex-1 space-y-2">
@@ -170,33 +180,67 @@
               </div>
             </div>
 
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5">
+            <div class="space-y-2 rounded-xl border p-2.5" style="border-color: var(--tc-divider)">
+              <div class="space-y-1">
+                <span class="chat-muted block text-[10px] font-bold uppercase tracking-wider">Доступ к доске</span>
+                <div class="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Доступ к доске">
+                  <button
+                    type="button"
+                    role="radio"
+                    [attr.aria-checked]="draftPrivacy() === 'PRIVATE'"
+                    class="folder-pill rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                    [class.folder-pill--active]="draftPrivacy() === 'PRIVATE'"
+                    (click)="draftPrivacy.set('PRIVATE')"
+                  >
+                    🔒 Приватная
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    [attr.aria-checked]="draftPrivacy() === 'PUBLIC'"
+                    class="folder-pill rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                    [class.folder-pill--active]="draftPrivacy() === 'PUBLIC'"
+                    (click)="draftPrivacy.set('PUBLIC')"
+                  >
+                    🌍 Публичная
+                  </button>
+                </div>
+              </div>
+              <div class="space-y-1">
+                <span class="chat-muted block text-[10px] font-bold uppercase tracking-wider">AI-агенты и MCP</span>
+                <div class="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Доступ AI-агентов">
+                  <button
+                    type="button"
+                    role="radio"
+                    [attr.aria-checked]="draftAllowAgents()"
+                    class="folder-pill rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                    [class.folder-pill--active]="draftAllowAgents()"
+                    (click)="draftAllowAgents.set(true)"
+                  >
+                    🤖 Разрешить
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    [attr.aria-checked]="!draftAllowAgents()"
+                    class="folder-pill rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                    [class.folder-pill--active]="!draftAllowAgents()"
+                    (click)="draftAllowAgents.set(false)"
+                  >
+                    🚫 Без ИИ
+                  </button>
+                </div>
+              </div>
+              <div class="flex justify-end">
                 <button
                   type="button"
-                  class="folder-pill rounded-xl px-2.5 py-1 text-[11px] font-bold"
-                  [class.folder-pill--active]="draftPrivacy() === 'PRIVATE'"
-                  (click)="draftPrivacy.set(draftPrivacy() === 'PRIVATE' ? 'PUBLIC' : 'PRIVATE')"
+                  class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-3 py-1 text-xs font-bold disabled:opacity-45"
+                  [disabled]="saving() || !draftTitle().trim() || !hasChanges()"
+                  (click)="submitSave()"
                 >
-                  {{ draftPrivacy() === 'PRIVATE' ? '🔒 Приватная' : '🌍 Публичная' }}
-                </button>
-                <button
-                  type="button"
-                  class="folder-pill rounded-xl px-2.5 py-1 text-[11px] font-bold"
-                  [class.folder-pill--active]="draftAllowAgents()"
-                  (click)="draftAllowAgents.set(!draftAllowAgents())"
-                >
-                  {{ draftAllowAgents() ? '🤖 Агенты' : '🚫 Без ИИ' }}
+                  {{ saving() ? 'Сохраняем…' : 'Сохранить' }}
                 </button>
               </div>
-              <button
-                type="button"
-                class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-3 py-1 text-xs font-bold disabled:opacity-45"
-                [disabled]="saving() || !draftTitle().trim() || !hasChanges()"
-                (click)="submitSave()"
-              >
-                {{ saving() ? 'Сохраняем…' : 'Сохранить' }}
-              </button>
             </div>
           </div>
         }

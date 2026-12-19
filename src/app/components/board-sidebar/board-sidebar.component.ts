@@ -5,7 +5,6 @@ import {
   BOARD_LOGO_ICON_PRESETS,
   BoardFolderRef,
   BoardFolderView,
-  BoardMode,
   BoardPrivacy,
   BoardView,
   CreateBoardFolderInput,
@@ -24,14 +23,6 @@ import { BoardFolderFilter, ServerEnvKey, ServerEnvOption } from '../../core/cha
 import { ChatWorkspaceStore, getBoardFolderIds } from '../../core/chat-workspace.store';
 import { EnvironmentService } from '../../core/environment.service';
 import { FolderLayoutMode } from '../../core/theme-mode.service';
-
-const BOARD_MODE_OPTIONS: ReadonlyArray<{ id: BoardMode; icon: string; label: string }> = [
-  { id: 'SIMPLE', icon: '🧩', label: 'Доска' },
-  { id: 'DIARY', icon: '📓', label: 'Дневник' },
-  { id: 'HORIZONTAL_TIMELINE', icon: '🌍', label: 'Земля' },
-  { id: 'VERTICAL_TIMELINE', icon: '💨', label: 'Воздух' },
-  { id: 'DESKTOP', icon: '🖥️', label: 'Стол' },
-];
 
 @Component({
   selector: 'app-board-sidebar',
@@ -85,6 +76,7 @@ export class BoardSidebarComponent {
   readonly deleteFolder = output<BoardFolderView>();
   readonly assignBoardFolder = output<{ board: BoardView; folderId: string | null }>();
   readonly createBoard = output<CreateBoardInput>();
+  readonly copyBoardLink = output<BoardView>();
   readonly openBoardInfo = output<string>();
   readonly openFolderModal = output<string>();
   readonly openFoldersManager = output<void>();
@@ -92,7 +84,6 @@ export class BoardSidebarComponent {
   readonly folderIconPresets = BOARD_FOLDER_ICON_PRESETS;
   readonly folderColorPresets = BOARD_FOLDER_COLOR_PRESETS;
   readonly logoIconPresets = BOARD_LOGO_ICON_PRESETS.slice(0, 12);
-  readonly boardModeOptions = BOARD_MODE_OPTIONS;
 
   readonly folderEditorOpen = signal(false);
   readonly editingFolderId = signal<string | null>(null);
@@ -103,7 +94,6 @@ export class BoardSidebarComponent {
   readonly boardCreatorOpen = signal(false);
   readonly boardDraftTitle = signal('');
   readonly boardDraftDescription = signal('');
-  readonly boardDraftMode = signal<BoardMode>('SIMPLE');
   readonly boardDraftPrivacy = signal<BoardPrivacy>('PRIVATE');
   readonly boardDraftAllowAgents = signal(true);
   readonly boardDraftFolderIds = signal<string[]>([]);
@@ -324,7 +314,6 @@ export class BoardSidebarComponent {
   openCreateBoard(): void {
     this.boardDraftTitle.set('');
     this.boardDraftDescription.set('');
-    this.boardDraftMode.set('SIMPLE');
     this.boardDraftPrivacy.set('PRIVATE');
     this.boardDraftAllowAgents.set(true);
     this.boardDraftIcon.set('');
@@ -384,7 +373,7 @@ export class BoardSidebarComponent {
     this.createBoard.emit({
       title,
       description: this.boardDraftDescription().trim() || undefined,
-      boardMode: this.boardDraftMode(),
+      boardMode: 'SIMPLE',
       privacy: this.boardDraftPrivacy(),
       allowAgents: this.boardDraftAllowAgents(),
       folderId: folderIds[0] ?? null,

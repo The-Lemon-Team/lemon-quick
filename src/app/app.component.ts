@@ -1,16 +1,20 @@
 import { ChangeDetectionStrategy, Component, HostListener, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { BoardFolderView, CreateBoardFolderInput, CreateBoardInput, UpdateBoardFolderInput } from '@lemon/boards-sdk';
+import { ActorAvatarComponent, CloudSelectOption, CloudThemedSelectComponent } from '@lemon/universe-ui';
 import { AppSettingsModalComponent } from './components/app-settings-modal/app-settings-modal.component';
 import { AvatarCropperModalComponent } from './components/avatar-cropper-modal/avatar-cropper-modal.component';
 import { BoardInfoModalComponent } from './components/board-info-modal/board-info-modal.component';
 import { BoardSidebarComponent } from './components/board-sidebar/board-sidebar.component';
 import { ChatStageComponent } from './components/chat-stage/chat-stage.component';
 import { FoldersManagerModalComponent } from './components/folders-manager-modal/folders-manager-modal.component';
+import { NoteCommentsModalComponent } from './components/note-comments-modal/note-comments-modal.component';
+import { NoteLikesModalComponent } from './components/note-likes-modal/note-likes-modal.component';
 import { MobileView, ServerEnvKey } from './core/chat-types';
 import { ChatWorkspaceStore } from './core/chat-workspace.store';
 import { EnvironmentService } from './core/environment.service';
 import { IdentityService } from './core/identity.service';
 import { MobileBridgeService } from './core/mobile-bridge.service';
+import { QuickSocialUiService } from './core/quick-social-ui.service';
 import { MIN_SIDEBAR_WIDTH, ThemeModeService } from './core/theme-mode.service';
 
 @Component({
@@ -23,16 +27,31 @@ import { MIN_SIDEBAR_WIDTH, ThemeModeService } from './core/theme-mode.service';
     FoldersManagerModalComponent,
     AppSettingsModalComponent,
     AvatarCropperModalComponent,
+    NoteLikesModalComponent,
+    NoteCommentsModalComponent,
+    ActorAvatarComponent,
+    CloudThemedSelectComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.component.html',
 })
 export class AppComponent implements OnInit {
   readonly store = inject(ChatWorkspaceStore);
+  readonly social = inject(QuickSocialUiService);
   readonly identity = inject(IdentityService);
   readonly env = inject(EnvironmentService);
   readonly themeMode = inject(ThemeModeService);
   readonly mobile = inject(MobileBridgeService);
+
+  readonly socialActorOptions = computed<CloudSelectOption<string>[]>(() =>
+    this.social.actors().map((actor) => ({
+      value: actor.id,
+      label: actor.name,
+      subtitle: actor.title || undefined,
+      avatarIcon: actor.avatarIcon || actor.id,
+      imageUrl: actor.avatarImageUrl ?? null,
+    })),
+  );
 
   readonly appSettingsOpen = signal(false);
   readonly resizingSidebar = signal(false);
@@ -40,6 +59,10 @@ export class AppComponent implements OnInit {
 
   private resizeStartX = 0;
   private resizeStartWidth = 320;
+
+  readonly effectiveMobileMode = computed(
+    () => this.mobile.isNative || (this.mobile.isNarrowViewport() && !this.themeMode.compact()),
+  );
 
   readonly effectiveSidebarWidth = computed(() => {
     const preferred = this.themeMode.sidebarWidth();
@@ -72,7 +95,7 @@ export class AppComponent implements OnInit {
 
   onSelectBoard(slug: string): void {
     void this.store.selectBoard(slug);
-    if (this.mobile.isMobileMode()) {
+    if (this.effectiveMobileMode()) {
       void this.mobile.tapHaptic('light');
       this.mobile.setView('chat');
     }
@@ -80,7 +103,7 @@ export class AppComponent implements OnInit {
 
   async onCreateBoard(input: CreateBoardInput): Promise<void> {
     const created = await this.store.createBoard(input);
-    if (created && this.mobile.isMobileMode()) {
+    if (created && this.effectiveMobileMode()) {
       this.mobile.setView('chat');
     }
   }
@@ -137,6 +160,9 @@ export class AppComponent implements OnInit {
     }
     if (this.store.lightboxImage()) {
       this.store.closeLightbox();
+      return;
+    }
+    if (this.social.closeAllOverlays()) {
       return;
     }
     if (this.store.foldersManagerState().open) {

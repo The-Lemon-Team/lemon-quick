@@ -112,8 +112,9 @@
       @if (compact()) {
         <button
           type="button"
-          class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-2 py-1 text-[11px] font-bold"
+          class="cartoon-pill-btn cartoon-pill-btn--active shrink-0 whitespace-nowrap rounded-xl px-2 py-1 text-[11px] font-bold"
           title="Выйти из компактного режима (2 колонки)"
+          aria-label="Выйти из компактного режима"
           (click)="toggleCompact.emit()"
         >
           ⤢ 2 кол.
@@ -189,6 +190,21 @@
         </div>
 
         <div class="border-t pt-1.5" style="border-color: var(--tc-divider)">
+          @if (!mobileMode() || compact()) {
+            <button
+              type="button"
+              class="header-menu-item flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
+              (click)="toggleCompact.emit(); closeMenu()"
+            >
+              <span class="flex items-center gap-2">
+                <span>{{ compact() ? '⤢' : '⤡' }}</span>
+                <span>{{ compact() ? 'Выйти из компактного режима' : 'Компактный режим' }}</span>
+              </span>
+              @if (compact()) {
+                <span class="text-[10px] opacity-75">2 кол.</span>
+              }
+            </button>
+          }
           <button
             type="button"
             class="header-menu-item flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
@@ -363,19 +379,6 @@
         maxlength="600"
       ></textarea>
 
-      <div class="flex flex-wrap gap-1" role="group" aria-label="Режим доски">
-        @for (mode of boardModeOptions; track mode.id) {
-          <button
-            type="button"
-            class="folder-pill rounded-full px-2 py-0.5 text-[10px] font-bold"
-            [class.folder-pill--active]="boardDraftMode() === mode.id"
-            (click)="boardDraftMode.set(mode.id)"
-          >
-            {{ mode.icon }} {{ mode.label }}
-          </button>
-        }
-      </div>
-
       @if (folders().length > 0) {
         <div class="space-y-1">
           <span class="chat-muted block text-[10px] font-bold uppercase tracking-wider">Папки (можно несколько)</span>
@@ -398,35 +401,69 @@
         </div>
       }
 
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-1">
-          <button
-            type="button"
-            class="folder-pill rounded-lg px-2 py-1 text-[10px] font-bold"
-            [class.folder-pill--active]="boardDraftPrivacy() === 'PRIVATE'"
-            (click)="boardDraftPrivacy.set(boardDraftPrivacy() === 'PRIVATE' ? 'PUBLIC' : 'PRIVATE')"
-          >
-            {{ boardDraftPrivacy() === 'PRIVATE' ? '🔒 Приватная' : '🌍 Публичная' }}
-          </button>
-          <button
-            type="button"
-            class="folder-pill rounded-lg px-2 py-1 text-[10px] font-bold"
-            [class.folder-pill--active]="boardDraftAllowAgents()"
-            title="Разрешить AI-агентам и MCP"
-            (click)="boardDraftAllowAgents.set(!boardDraftAllowAgents())"
-          >
-            {{ boardDraftAllowAgents() ? '🤖 Агенты' : '🚫 Без ИИ' }}
-          </button>
+      <div class="space-y-2 rounded-xl border p-2" style="border-color: var(--tc-divider)">
+        <div class="space-y-1">
+          <span class="chat-muted block text-[10px] font-bold uppercase tracking-wider">Доступ к доске</span>
+          <div class="grid grid-cols-2 gap-1" role="radiogroup" aria-label="Доступ к доске">
+            <button
+              type="button"
+              role="radio"
+              [attr.aria-checked]="boardDraftPrivacy() === 'PRIVATE'"
+              class="folder-pill rounded-lg px-2 py-1 text-[10.5px] font-bold"
+              [class.folder-pill--active]="boardDraftPrivacy() === 'PRIVATE'"
+              (click)="boardDraftPrivacy.set('PRIVATE')"
+            >
+              🔒 Приватная
+            </button>
+            <button
+              type="button"
+              role="radio"
+              [attr.aria-checked]="boardDraftPrivacy() === 'PUBLIC'"
+              class="folder-pill rounded-lg px-2 py-1 text-[10.5px] font-bold"
+              [class.folder-pill--active]="boardDraftPrivacy() === 'PUBLIC'"
+              (click)="boardDraftPrivacy.set('PUBLIC')"
+            >
+              🌍 Публичная
+            </button>
+          </div>
         </div>
 
-        <button
-          type="button"
-          class="cartoon-pill-btn cartoon-pill-btn--active rounded-lg px-3 py-1 text-[11px] font-bold disabled:opacity-45"
-          [disabled]="creatingBoard() || !boardDraftTitle().trim()"
-          (click)="submitCreateBoard()"
-        >
-          {{ creatingBoard() ? '…' : 'Создать' }}
-        </button>
+        <div class="space-y-1">
+          <span class="chat-muted block text-[10px] font-bold uppercase tracking-wider">AI-агенты и MCP</span>
+          <div class="grid grid-cols-2 gap-1" role="radiogroup" aria-label="Доступ AI-агентов">
+            <button
+              type="button"
+              role="radio"
+              [attr.aria-checked]="boardDraftAllowAgents()"
+              class="folder-pill rounded-lg px-2 py-1 text-[10.5px] font-bold"
+              [class.folder-pill--active]="boardDraftAllowAgents()"
+              (click)="boardDraftAllowAgents.set(true)"
+            >
+              🤖 Разрешить
+            </button>
+            <button
+              type="button"
+              role="radio"
+              [attr.aria-checked]="!boardDraftAllowAgents()"
+              class="folder-pill rounded-lg px-2 py-1 text-[10.5px] font-bold"
+              [class.folder-pill--active]="!boardDraftAllowAgents()"
+              (click)="boardDraftAllowAgents.set(false)"
+            >
+              🚫 Без ИИ
+            </button>
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-0.5">
+          <button
+            type="button"
+            class="cartoon-pill-btn cartoon-pill-btn--active rounded-lg px-3.5 py-1 text-[11px] font-bold disabled:opacity-45"
+            [disabled]="creatingBoard() || !boardDraftTitle().trim()"
+            (click)="submitCreateBoard()"
+          >
+            {{ creatingBoard() ? '…' : 'Создать доску' }}
+          </button>
+        </div>
       </div>
     </div>
   }
@@ -585,7 +622,8 @@
                     class="text-xs leading-none"
                     [class.opacity-100]="board.isFavorite"
                     [class.text-amber-400]="board.isFavorite"
-                    [class.opacity-0]="!board.isFavorite"
+                    [class.opacity-50]="mobileMode() && !board.isFavorite"
+                    [class.opacity-0]="!mobileMode() && !board.isFavorite"
                     [class.group-hover:opacity-75]="!board.isFavorite"
                     [title]="board.isFavorite ? 'Убрать из избранного' : 'В избранное'"
                     (click)="onFavoriteClick($event, board)"
@@ -596,7 +634,7 @@
               </div>
 
               <!-- Row 2: Description / Mode Live Preview -->
-              <p class="chat-muted truncate text-[11px] leading-snug">
+              <p class="chat-muted text-[11px] leading-snug" [class]="mobileMode() ? 'line-clamp-2' : 'truncate'">
                 {{ board.description || (boardModeLabel(board) + (board.allowAgents ? ' · ИИ подключены' : ' · Без ИИ')) }}
               </p>
 
@@ -644,9 +682,19 @@
                 </div>
 
                 <div
-                  class="flex shrink-0 items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100"
-                  [class.opacity-100]="assigningBoardSlug() === board.slug || activeSlug() === board.slug"
+                  class="flex shrink-0 items-center gap-1 group-hover:opacity-100 focus-within:opacity-100"
+                  [class.opacity-0]="!mobileMode() && assigningBoardSlug() !== board.slug && activeSlug() !== board.slug"
+                  [class.opacity-100]="mobileMode() || assigningBoardSlug() === board.slug || activeSlug() === board.slug"
                 >
+                  <button
+                    type="button"
+                    class="cartoon-icon-btn h-5 w-5 rounded-md text-[10px]"
+                    title="Скопировать ссылку на board"
+                    aria-label="Скопировать ссылку на board"
+                    (click)="$event.stopPropagation(); copyBoardLink.emit(board)"
+                  >
+                    🔗
+                  </button>
                   <button
                     type="button"
                     class="cartoon-icon-btn h-5 w-5 rounded-md text-[10px]"

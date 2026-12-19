@@ -12,7 +12,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { BoardActor, BoardFolderRef, BoardView } from '@lemon/boards-sdk';
+import { BoardActor, BoardFolderRef, BoardNoteMedia, BoardView, SimpleBoardTab } from '@lemon/boards-sdk';
 import {
   ActorAvatarComponent,
   ChatComposerActor,
@@ -25,18 +25,17 @@ import {
   resolveBoardLogoIcon,
   resolveBoardLogoUrl,
 } from '../../core/board-logo.utils';
-import {
-  LightboxImage,
-  QUICK_TAG_PRESETS,
-  QuickNoteView,
-} from '../../core/chat-types';
+import { QuickNoteEditPayload, QuickNoteView, LightboxImage, QUICK_TAG_PRESETS } from '../../core/chat-types';
+import { ChatWorkspaceStore } from '../../core/chat-workspace.store';
 import { EnvironmentService } from '../../core/environment.service';
 import { MobileBridgeService } from '../../core/mobile-bridge.service';
+import { QuickSocialUiService } from '../../core/quick-social-ui.service';
+import { QuickReactionsBarComponent } from '../quick-reactions-bar/quick-reactions-bar.component';
 
 @Component({
   selector: 'app-chat-stage',
   standalone: true,
-  imports: [ActorAvatarComponent, ChatComposerComponent],
+  imports: [ActorAvatarComponent, ChatComposerComponent, QuickReactionsBarComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './chat-stage.component.html',
 })
@@ -44,6 +43,8 @@ export class ChatStageComponent implements OnDestroy {
   private readonly feedScroller = viewChild<ElementRef<HTMLDivElement>>('feedScroller');
   private readonly env = inject(EnvironmentService);
   private readonly mobile = inject(MobileBridgeService);
+  private readonly store = inject(ChatWorkspaceStore);
+  private readonly social = inject(QuickSocialUiService);
 
   readonly quickTagPresets = QUICK_TAG_PRESETS;
 
@@ -56,6 +57,11 @@ export class ChatStageComponent implements OnDestroy {
   readonly loading = input(false);
   readonly sending = input(false);
   readonly savingEditId = input<string | null>(null);
+  readonly deletingNoteId = input<string | null>(null);
+  readonly simpleBoards = input<SimpleBoardTab[]>([]);
+  readonly selectedSimpleBoardId = input<string | null>(null);
+  readonly simpleBoardCounts = input<ReadonlyMap<string, number>>(new Map());
+  readonly savingSimpleBoard = input(false);
   readonly messageSearch = input('');
   readonly pinnedOnly = input(false);
   readonly pinnedCount = input(0);
@@ -78,7 +84,13 @@ export class ChatStageComponent implements OnDestroy {
   readonly send = output<ChatSendEvent>();
   readonly actorChange = output<string | null>();
   readonly pinNoteById = output<{ noteId: string; pinned: boolean }>();
-  readonly saveEdit = output<{ noteId: string; content: string }>();
+  readonly saveEdit = output<QuickNoteEditPayload>();
+  readonly deleteNote = output<string>();
+  readonly copyBoardLink = output<BoardView>();
+  readonly selectSimpleBoard = output<string | null>();
+  readonly createSimpleBoard = output<{ title: string; icon: string }>();
+  readonly deleteSimpleBoard = output<string>();
+  readonly toggleNoteInSimpleBoard = output<{ noteId: string; tabId: string }>();
   readonly toggleTodoItem = output<{ noteId: string; todoId: string }>();
   readonly toggleQuickTag = output<string>();
   readonly toggleTodoMode = output<void>();
@@ -100,6 +112,17 @@ export class ChatStageComponent implements OnDestroy {
 
   readonly editingNoteId = signal<string | null>(null);
   readonly editDraft = signal('');
+  readonly editActorId = signal<string | null>(null);
+  readonly editTags = signal<string[]>([]);
+  readonly editTagInput = signal('');
+  readonly editMedia = signal<BoardNoteMedia[]>([]);
+  readonly uploadingEditMedia = signal(false);
+  readonly confirmDeleteNoteId = signal<string | null>(null);
+  readonly simpleBoardCreatorOpen = signal(false);
+  readonly newSimpleBoardTitle = signal('');
+  readonly newSimpleBoardIcon = signal('📋');
+  readonly sbAssignNoteId = signal<string | null>(null);
+  readonly linkCopied = signal(false);
   readonly menuOpen = signal(false);
   readonly boardPickerOpen = signal(false);
   readonly compactBoardSearch = signal('');
@@ -132,6 +155,9 @@ export class ChatStageComponent implements OnDestroy {
     }
     if (this.boardPickerOpen()) {
       this.boardPickerOpen.set(false);
+    }
+    if (this.sbAssignNoteId()) {
+      this.sbAssignNoteId.set(null);
     }
   }
 
@@ -203,6 +229,9 @@ export class ChatStageComponent implements OnDestroy {
     });
 
     this.mobile.registerBackHandler(() => {
+      if (this.social.closeAllOverlays()) {
+        return true;
+      }
       if (this.editingNoteId()) {
         this.cancelEdit();
         return true;
@@ -252,6 +281,10 @@ export class ChatStageComponent implements OnDestroy {
 
     if (!images.length) return;
     event.preventDefault();
+    if (this.editingNoteId()) {
+      void this.uploadEditFiles(images);
+      return;
+    }
     this.uploadFiles.emit(images);
   }
 
@@ -279,12 +312,94 @@ export class ChatStageComponent implements OnDestroy {
   startEdit(note: QuickNoteView): void {
     this.editingNoteId.set(note.id);
     this.editDraft.set(note.content);
+    this.editActorId.set(note.actorId);
+    this.editTags.set([...note.tags]);
+    this.editTagInput.set('');
+    this.editMedia.set(note.rawMedia.map((m) => ({ ...m })));
+    this.confirmDeleteNoteId.set(null);
     void this.mobile.tapHaptic('light');
   }
 
   cancelEdit(): void {
     this.editingNoteId.set(null);
     this.editDraft.set('');
+    this.editActorId.set(null);
+    this.editTags.set([]);
+    this.editTagInput.set('');
+    this.editMedia.set([]);
+  }
+
+  async uploadEditFiles(files: FileList | File[]): Promise<void> {
+    if (this.uploadingEditMedia()) return;
+    this.uploadingEditMedia.set(true);
+    try {
+      const uploaded = await this.store.uploadMediaFilesForEdit(files);
+      if (uploaded.length) {
+        this.editMedia.update((prev) => [...prev, ...uploaded].slice(0, 12));
+      }
+    } finally {
+      this.uploadingEditMedia.set(false);
+    }
+  }
+
+  onEditFileSelected(event: Event): void {
+    const inputEl = event.target as HTMLInputElement;
+    if (inputEl.files?.length) {
+      void this.uploadEditFiles(inputEl.files);
+      inputEl.value = '';
+    }
+  }
+
+  removeEditMedia(index: number): void {
+    this.editMedia.update((prev) => prev.filter((_, idx) => idx !== index));
+  }
+
+  toggleEditTag(tag: string): void {
+    const clean = tag.trim().replace(/^#+/, '').toLowerCase();
+    if (!clean) return;
+    this.editTags.update((prev) =>
+      prev.includes(clean) ? prev.filter((t) => t !== clean) : prev.length >= 12 ? prev : [...prev, clean],
+    );
+  }
+
+  onEditTagInputKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' || event.key === ',') {
+      event.preventDefault();
+      this.addEditTagFromInput();
+    }
+  }
+
+  addEditTagFromInput(): void {
+    const raw = this.editTagInput();
+    const parts = raw
+      .split(/[,\s]+/)
+      .map((s) => s.trim().replace(/^#+/, '').toLowerCase())
+      .filter(Boolean);
+    if (parts.length) {
+      this.editTags.update((prev) => {
+        const next = new Set(prev);
+        for (const p of parts) {
+          if (next.size < 12) next.add(p);
+        }
+        return Array.from(next);
+      });
+    }
+    this.editTagInput.set('');
+  }
+
+  onEditTagInput(event: Event): void {
+    this.editTagInput.set((event.target as HTMLInputElement).value);
+  }
+
+  onEditActorSelect(event: Event): void {
+    const val = (event.target as HTMLSelectElement).value;
+    this.editActorId.set(val || null);
+  }
+
+  canSaveEdit(note: QuickNoteView): boolean {
+    return Boolean(
+      this.editDraft().trim() || this.editMedia().length > 0 || note.todoItems.length > 0,
+    );
   }
 
   onEditInput(event: Event): void {
@@ -307,11 +422,67 @@ export class ChatStageComponent implements OnDestroy {
   }
 
   commitEdit(noteId: string): void {
+    this.addEditTagFromInput();
+    const note = this.quickNotes().find((n) => n.id === noteId);
     const clean = this.editDraft().trim();
-    if (!clean) return;
-    this.saveEdit.emit({ noteId, content: clean });
-    this.editingNoteId.set(null);
-    this.editDraft.set('');
+    const media = this.editMedia();
+    if (!clean && media.length === 0 && !(note?.todoItems?.length)) return;
+    this.saveEdit.emit({
+      noteId,
+      content: clean,
+      actorId: this.editActorId(),
+      tags: this.editTags(),
+      media,
+    });
+    this.cancelEdit();
+  }
+
+  onCopyBoardLink(board: BoardView): void {
+    this.copyBoardLink.emit(board);
+    this.linkCopied.set(true);
+    setTimeout(() => this.linkCopied.set(false), 1800);
+  }
+
+  requestDeleteNote(noteId: string): void {
+    this.confirmDeleteNoteId.set(noteId);
+  }
+
+  cancelDeleteNote(): void {
+    this.confirmDeleteNoteId.set(null);
+  }
+
+  confirmDeleteNote(noteId: string): void {
+    this.confirmDeleteNoteId.set(null);
+    this.deleteNote.emit(noteId);
+  }
+
+  simpleBoardCount(tabId: string): number {
+    return this.simpleBoardCounts().get(tabId) ?? 0;
+  }
+
+  toggleSbAssignMenu(noteId: string, event: Event): void {
+    event.stopPropagation();
+    this.sbAssignNoteId.update((cur) => (cur === noteId ? null : noteId));
+  }
+
+  isNoteInSimpleBoard(note: QuickNoteView, tabId: string): boolean {
+    return note.simpleBoards.some((sb) => sb.id === tabId);
+  }
+
+  onNewSbTitleInput(event: Event): void {
+    this.newSimpleBoardTitle.set((event.target as HTMLInputElement).value);
+  }
+
+  onNewSbIconInput(event: Event): void {
+    this.newSimpleBoardIcon.set((event.target as HTMLInputElement).value.slice(0, 8));
+  }
+
+  submitNewSimpleBoard(): void {
+    const title = this.newSimpleBoardTitle().trim();
+    if (!title) return;
+    this.createSimpleBoard.emit({ title, icon: this.newSimpleBoardIcon().trim() || '📋' });
+    this.newSimpleBoardTitle.set('');
+    this.simpleBoardCreatorOpen.set(false);
   }
 
   openLightbox(url: string, caption?: string | null): void {

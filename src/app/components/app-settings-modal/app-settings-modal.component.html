@@ -101,36 +101,45 @@
       </section>
 
       <!-- 2. Sidebar Width & Window Controls -->
-      @if (!mobileMode()) {
+      @if (!mobileMode() || compact()) {
         <section class="folder-editor-card space-y-2.5 rounded-2xl p-3">
-          <div class="flex items-center justify-between gap-2">
-            <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">↔️ Ширина списка досок</span>
-            <span class="text-[11px] font-extrabold">{{ sidebarWidth() }} px</span>
-          </div>
+          @if (!mobileMode() && !compact()) {
+            <div class="flex items-center justify-between gap-2">
+              <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">↔️ Ширина списка досок</span>
+              <span class="text-[11px] font-extrabold">{{ sidebarWidth() }} px</span>
+            </div>
 
-          <div class="flex items-center gap-2.5">
-            <input
-              type="range"
-              [min]="minWidth"
-              [max]="maxWidth"
-              [value]="sidebarWidth()"
-              class="flex-1 cursor-pointer accent-violet-500"
-              aria-label="Ширина панели досок"
-              (input)="onWidthSlider($event)"
-            />
-            <button
-              type="button"
-              class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11px] font-bold"
-              (click)="resetSidebarWidth.emit()"
-            >
-              Сбросить ({{ defaultWidth }})
-            </button>
-          </div>
-          <p class="chat-muted text-[10.5px]">
-            Также можно тянуть границу между списком досок и окном чата мышкой. Двойной клик по границе сбрасывает ширину.
-          </p>
+            <div class="flex items-center gap-2.5">
+              <input
+                type="range"
+                [min]="minWidth"
+                [max]="maxWidth"
+                [value]="sidebarWidth()"
+                class="flex-1 cursor-pointer accent-violet-500"
+                aria-label="Ширина панели досок"
+                (input)="onWidthSlider($event)"
+              />
+              <button
+                type="button"
+                class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                (click)="resetSidebarWidth.emit()"
+              >
+                Сбросить ({{ defaultWidth }})
+              </button>
+            </div>
+            <p class="chat-muted text-[10.5px]">
+              Также можно тянуть границу между списком досок и окном чата мышкой. Двойной клик по границе сбрасывает ширину.
+            </p>
+          } @else {
+            <span class="chat-muted block text-[10px] font-bold uppercase tracking-wider">🪟 Режим окна</span>
+          }
 
-          <div class="flex flex-wrap gap-2 border-t pt-2" style="border-color: var(--tc-divider)">
+          <div
+            class="flex flex-wrap gap-2"
+            [class.border-t]="!mobileMode() && !compact()"
+            [class.pt-2]="!mobileMode() && !compact()"
+            style="border-color: var(--tc-divider)"
+          >
             @if (showPinButton()) {
               <button
                 type="button"
@@ -147,7 +156,7 @@
               [class.folder-pill--active]="compact()"
               (click)="toggleCompact.emit()"
             >
-              {{ compact() ? '⤢ Выйти из Compact' : '⤡ Компактный режим' }}
+              {{ compact() ? '⤢ Выйти из компактного режима' : '⤡ Компактный режим' }}
             </button>
           </div>
         </section>

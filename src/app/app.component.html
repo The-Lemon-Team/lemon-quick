@@ -1,20 +1,20 @@
 <div
   class="app-backdrop relative flex h-dvh w-screen flex-col overflow-hidden"
-  [class]="mobile.isMobileMode() ? 'p-0 pt-safe' : 'p-3'"
+  [class]="effectiveMobileMode() ? 'p-0 pt-safe' : 'p-3'"
 >
   <!-- Main 2-Column Desktop / 2-Screen Mobile Workspace (No Cosmic Tube) -->
   <main
     class="relative z-10 mx-auto flex min-h-0 w-full min-w-0 flex-1"
     [class.transition-all]="!resizingSidebar()"
     [class.duration-200]="!resizingSidebar()"
-    [class]="mobile.isMobileMode() ? 'flex-col gap-0' : 'gap-0'"
-    [class.max-w-[430px]]="!mobile.isMobileMode() && themeMode.compact()"
+    [class]="effectiveMobileMode() ? 'flex-col gap-0' : 'gap-0'"
+    [class.max-w-[430px]]="!effectiveMobileMode() && themeMode.compact()"
   >
     <!-- Left Column / Mobile Boards & Folders Screen -->
-    @if (mobile.isMobileMode() ? mobile.mobileView() === 'boards' : !themeMode.compact()) {
+    @if (effectiveMobileMode() ? mobile.mobileView() === 'boards' : !themeMode.compact()) {
       <div
-        [class]="mobile.isMobileMode() ? 'pane-enter-left min-h-0 flex-1 w-full' : 'min-h-0 shrink-0'"
-        [style.width.px]="!mobile.isMobileMode() ? effectiveSidebarWidth() : null"
+        [class]="effectiveMobileMode() ? 'pane-enter-left min-h-0 flex-1 w-full' : 'min-h-0 shrink-0'"
+        [style.width.px]="!effectiveMobileMode() ? effectiveSidebarWidth() : null"
       >
         <app-board-sidebar
           [boards]="store.filteredBoards()"
@@ -31,7 +31,7 @@
           [loading]="store.loadingBoards()"
           [envKey]="env.activeKey()"
           [envOptions]="env.options"
-          [mobileMode]="mobile.isMobileMode()"
+          [mobileMode]="effectiveMobileMode()"
           [compact]="themeMode.compact()"
           [showPinButton]="!mobile.isNative"
           [alwaysOnTop]="themeMode.alwaysOnTop()"
@@ -55,6 +55,7 @@
           (deleteFolder)="store.deleteFolder($event)"
           (assignBoardFolder)="store.assignBoardFolder($event.board, $event.folderId)"
           (createBoard)="onCreateBoard($event)"
+          (copyBoardLink)="store.copyBoardLink($event)"
           (openBoardInfo)="store.openBoardModal($event)"
           (openFolderModal)="store.openFoldersManager($event)"
           (openFoldersManager)="store.openFoldersManager(null)"
@@ -62,7 +63,7 @@
       </div>
 
       <!-- Telegram-style Draggable Split Handle between Boards Sidebar & Chat -->
-      @if (!mobile.isMobileMode() && !themeMode.compact()) {
+      @if (!effectiveMobileMode() && !themeMode.compact()) {
         <div
           role="separator"
           aria-orientation="vertical"
@@ -79,8 +80,8 @@
     }
 
     <!-- Right Column / Mobile Chat Screen -->
-    @if (!mobile.isMobileMode() || mobile.mobileView() === 'chat') {
-      <div class="min-h-0 min-w-0 flex-1" [class.pane-enter-right]="mobile.isMobileMode()">
+    @if (!effectiveMobileMode() || mobile.mobileView() === 'chat') {
+      <div class="min-h-0 min-w-0 flex-1" [class.pane-enter-right]="effectiveMobileMode()">
         <app-chat-stage
           [boards]="store.boards()"
           [activeBoard]="store.activeBoard()"
@@ -91,6 +92,11 @@
           [loading]="store.loadingNotes()"
           [sending]="store.sending()"
           [savingEditId]="store.savingEditId()"
+          [deletingNoteId]="store.deletingNoteId()"
+          [simpleBoards]="store.activeSimpleBoards()"
+          [selectedSimpleBoardId]="store.selectedSimpleBoardId()"
+          [simpleBoardCounts]="store.simpleBoardCounts()"
+          [savingSimpleBoard]="store.savingSimpleBoard()"
           [messageSearch]="store.messageSearch()"
           [pinnedOnly]="store.pinnedOnly()"
           [pinnedCount]="store.pinnedCount()"
@@ -102,14 +108,20 @@
           [compact]="themeMode.compact()"
           [alwaysOnTop]="themeMode.alwaysOnTop()"
           [showPinButton]="!mobile.isNative"
-          [mobileMode]="mobile.isMobileMode()"
+          [mobileMode]="effectiveMobileMode()"
           [pendingMedia]="store.resolvedPendingMedia()"
           [uploadingMedia]="store.uploadingMedia()"
           (selectBoard)="onSelectBoard($event)"
           (send)="store.sendMessage($event)"
           (actorChange)="store.setSelectedActor($event)"
           (pinNoteById)="store.togglePinById($event.noteId, $event.pinned)"
-          (saveEdit)="store.updateNoteContent($event.noteId, $event.content)"
+          (saveEdit)="store.updateNote($event)"
+          (deleteNote)="store.deleteNote($event)"
+          (copyBoardLink)="store.copyBoardLink($event)"
+          (selectSimpleBoard)="store.selectSimpleBoard($event)"
+          (createSimpleBoard)="store.createSimpleBoard($event.title, $event.icon)"
+          (deleteSimpleBoard)="store.deleteSimpleBoard($event)"
+          (toggleNoteInSimpleBoard)="store.toggleNoteInSimpleBoard($event.noteId, $event.tabId)"
           (toggleTodoItem)="store.toggleTodoItem($event.noteId, $event.todoId)"
           (toggleQuickTag)="store.toggleQuickTag($event)"
           (toggleTodoMode)="store.toggleTodoMode()"
@@ -117,7 +129,7 @@
           (clearTag)="store.activeTag.set(null)"
           (messageSearchChange)="store.messageSearch.set($event)"
           (togglePinnedOnly)="store.pinnedOnly.set(!store.pinnedOnly())"
-          (refresh)="store.activeBoard() && store.loadNotes(store.activeBoard()!.slug)"
+          (refresh)="store.activeBoard() && store.loadNotes(store.activeBoard()!.slug); store.activeBoard() && store.refreshBoardMeta(store.activeBoard()!.slug)"
           (togglePalette)="themeMode.togglePalette()"
           (toggleThemeMode)="themeMode.toggleMode()"
           (toggleCompact)="themeMode.toggleCompact()"
@@ -134,7 +146,7 @@
   </main>
 
   <!-- Mobile Bottom Navigation Bar (shown on Boards screen when a board is active) -->
-  @if (mobile.isMobileMode() && mobile.mobileView() !== 'chat' && store.activeBoard()) {
+  @if (effectiveMobileMode() && mobile.mobileView() !== 'chat' && store.activeBoard()) {
     <nav class="mobile-bottom-nav relative z-20 flex items-center justify-around gap-1.5 px-3 pt-1.5 pb-safe-nav" aria-label="Навигация">
       <button
         type="button"
@@ -209,6 +221,7 @@
       [saving]="store.savingBoard()"
       [uploadingLogo]="store.uploadingLogo()"
       (close)="store.closeBoardModal()"
+      (copyLink)="store.copyBoardLink($event)"
       (saveBoard)="store.updateBoard($event.slug, $event.patch)"
       (uploadLogo)="onUploadBoardLogo($event)"
       (assignFolder)="store.assignBoardFolder($event.board, $event.folderId)"
@@ -223,6 +236,193 @@
       [file]="cropSession.file"
       (confirm)="store.confirmAvatarCrop($event)"
       (cancel)="store.cancelAvatarCrop()"
+    />
+  }
+
+  <!-- Reaction Actor Menu Popover -->
+  @if (social.actorMenu(); as am) {
+    <div class="fixed inset-0 z-40" (click)="social.closeActorMenu()">
+      <div
+        class="header-menu-popover fixed z-50 w-[268px] space-y-1.5 rounded-2xl p-2.5"
+        [style.left.px]="am.left"
+        [style.top.px]="am.top"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Выбрать персонажа для реакции"
+        (click)="$event.stopPropagation()"
+      >
+        <div class="flex items-center justify-between gap-1 text-[11px]">
+          <span class="chat-muted font-bold">От имени кого отреагировать</span>
+          <button
+            type="button"
+            class="cartoon-icon-btn h-5 w-5 rounded-md text-[10px]"
+            aria-label="Закрыть"
+            (click)="social.closeActorMenu()"
+          >
+            ✕
+          </button>
+        </div>
+        <input
+          type="text"
+          class="cartoon-search w-full rounded-xl px-2.5 py-1 text-[11px] outline-none"
+          placeholder="Найти персонажа…"
+          [value]="social.actorMenuSearch()"
+          (input)="social.actorMenuSearch.set($any($event.target).value)"
+          autofocus
+        />
+        <div class="scroll-thin max-h-56 space-y-0.5 overflow-y-auto pr-0.5">
+          @for (actor of social.filteredMenuActors(); track actor.id) {
+            <button
+              type="button"
+              class="header-menu-item flex w-full items-center gap-2 rounded-xl px-2 py-1 text-left text-[11px] font-semibold"
+              [class.folder-pill--active]="social.likeActorId() === actor.id"
+              (click)="social.selectLikeActor(actor.id); social.closeActorMenu()"
+            >
+              <span class="w-3 shrink-0 text-center">{{ social.likeActorId() === actor.id ? '✓' : '' }}</span>
+              <lemon-actor-avatar
+                [avatar]="actor.avatarIcon || actor.id"
+                [imageUrl]="actor.avatarImageUrl"
+                [displayName]="actor.name"
+                containerClass="w-4 h-4 rounded-full overflow-hidden"
+              />
+              <span class="min-w-0 flex-1 truncate">{{ actor.name }}</span>
+            </button>
+          }
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Quick Reaction / Emotion + Comment Popover -->
+  @if (social.quickLike(); as ql) {
+    <div class="fixed inset-0 z-40" (click)="social.closeQuickLike()">
+      <form
+        class="header-menu-popover fixed z-50 w-[316px] max-w-[calc(100vw-24px)] space-y-2 rounded-2xl p-3"
+        [style.left.px]="ql.left"
+        [style.top.px]="ql.top"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Поставить эмоцию от персонажа"
+        (click)="$event.stopPropagation()"
+        (submit)="$event.preventDefault(); social.submitQuickLike()"
+      >
+        <div class="flex items-center justify-between gap-1.5 text-[11px]">
+          <span class="chat-muted font-bold">Реакция от имени персонажа:</span>
+          <button
+            type="button"
+            class="cartoon-icon-btn h-5 w-5 rounded-md text-[10px]"
+            aria-label="Закрыть"
+            (click)="social.closeQuickLike()"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1">
+          @for (emoji of social.reactionPresets; track emoji) {
+            <button
+              type="button"
+              class="quick-emoji-btn flex h-7 w-7 items-center justify-center rounded-lg text-[15px] transition"
+              [class.quick-emoji-btn--active]="social.quickLikeEmoji() === emoji"
+              [title]="'Выбрать реакцию ' + emoji"
+              (click)="social.setQuickLikeEmoji(emoji)"
+            >
+              {{ emoji }}
+            </button>
+          }
+          <input
+            type="text"
+            class="cartoon-search h-7 w-14 rounded-lg px-1.5 text-center text-[12px] outline-none"
+            placeholder="+emoji"
+            aria-label="Своё emoji"
+            maxlength="16"
+            (input)="social.setCustomQuickEmoji($any($event.target).value)"
+          />
+        </div>
+
+        <lemon-themed-select
+          [options]="socialActorOptions()"
+          [value]="social.likeActorId()"
+          [searchable]="true"
+          searchPlaceholder="Найти персонажа…"
+          [compact]="true"
+          placement="down"
+          panelWidthClass="w-72"
+          ariaLabel="От имени кого"
+          (valueChange)="$event && social.selectLikeActor($event)"
+        />
+
+        <input
+          type="text"
+          class="cartoon-search w-full rounded-xl px-2.5 py-1.5 text-xs outline-none"
+          placeholder="Комментарий к эмоции (необязательно)…"
+          [value]="social.quickLikeComment()"
+          (input)="social.quickLikeComment.set($any($event.target).value)"
+          maxlength="500"
+          autofocus
+        />
+
+        <div class="flex items-center justify-between gap-2 pt-0.5">
+          <button
+            type="button"
+            class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11px] font-bold"
+            (click)="social.openHistory(ql.note)"
+          >
+            История ({{ ql.note.likesCount }})
+          </button>
+          <button
+            type="submit"
+            class="rounded-xl bg-rose-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-rose-600 disabled:opacity-45"
+            [disabled]="social.likeBusy()"
+          >
+            {{ social.quickLikeEmoji() }} Отправить
+          </button>
+        </div>
+      </form>
+    </div>
+  }
+
+  <!-- Likes & Emotion Comments History Modal -->
+  @if (social.historyNote(); as likedNote) {
+    <app-note-likes-modal
+      [note]="likedNote"
+      [summary]="social.historySummary()"
+      [loading]="social.historyLoading()"
+      [busy]="social.likeBusy()"
+      [actors]="social.actors()"
+      [activeActorId]="social.likeActorId()"
+      (addLike)="social.likeNote(likedNote.id, $event)"
+      (removeLike)="social.removeLike(likedNote.id, $event)"
+      (actorChange)="social.selectLikeActor($event)"
+      (closed)="social.closeHistory()"
+    />
+  }
+
+  <!-- Comments & Comment Emotions Modal -->
+  @if (social.commentsNote(); as commentNote) {
+    <app-note-comments-modal
+      [note]="commentNote"
+      [comments]="social.comments()"
+      [emotionsSummary]="social.emotionsSummary()"
+      [emotionFilter]="social.emotionFilter()"
+      [replyTo]="social.replyToComment()"
+      [loading]="social.commentLoading()"
+      [busy]="social.commentBusy()"
+      [actors]="social.actors()"
+      [activeActorId]="social.commentActorId()"
+      [reactionHistoryCommentId]="social.commentReactionHistoryId()"
+      [reactionHistory]="social.commentReactionHistory()"
+      [reactionHistoryLoading]="social.commentReactionHistoryLoading()"
+      (addComment)="social.addComment($event.content, $event.emotionEmoji, $event.parentCommentId)"
+      (updateComment)="social.updateComment($event.commentId, $event.patch)"
+      (deleteComment)="social.deleteComment($event)"
+      (addReaction)="social.toggleCommentReaction($event.commentId, $event.emoji, { actorId: $event.actorId, mode: 'add' })"
+      (removeReaction)="social.removeCommentReaction($event.commentId, $event.reactionId)"
+      (openReactionHistory)="social.openCommentReactionHistory($event)"
+      (actorChange)="social.selectCommentActor($event)"
+      (emotionFilterChange)="social.setEmotionFilter($event)"
+      (replyToChange)="social.setReplyTarget($event)"
+      (closed)="social.closeComments()"
     />
   }
 
@@ -275,7 +475,7 @@
     <div
       role="alert"
       class="error-banner fixed left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-full px-4 py-2 text-xs font-bold"
-      [class]="mobile.isMobileMode() ? 'top-3' : 'bottom-5'"
+      [class]="effectiveMobileMode() ? 'top-3' : 'bottom-5'"
     >
       <span class="truncate">⚠️ {{ err }}</span>
       <button type="button" class="ml-1 shrink-0 opacity-75 hover:opacity-100" (click)="store.error.set(null)">✕</button>
@@ -285,7 +485,7 @@
       <div
         role="status"
         class="toast-banner fixed left-1/2 z-50 max-w-[92vw] -translate-x-1/2 truncate rounded-full px-4 py-2 text-xs font-bold"
-        [class]="mobile.isMobileMode() ? 'top-3' : 'bottom-5'"
+        [class]="effectiveMobileMode() ? 'top-3' : 'bottom-5'"
       >
         ✨ {{ toast }}
       </div>

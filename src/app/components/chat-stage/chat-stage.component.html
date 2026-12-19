@@ -19,7 +19,7 @@
       }
 
       @if (compact() && !mobileMode()) {
-        <div class="relative min-w-0 max-w-[235px]">
+        <div class="relative w-full min-w-0 max-w-[235px]">
           <button
             type="button"
             class="compact-board-select flex w-full items-center gap-2 rounded-2xl px-2 py-1 text-left text-xs font-extrabold outline-none"
@@ -180,6 +180,11 @@
                   · {{ board.description }}
                 }
               </p>
+              @if (mobileMode() && board.description) {
+                <p class="chat-muted mt-0.5 line-clamp-2 text-[11px] leading-snug">
+                  {{ board.description }}
+                </p>
+              }
             </div>
           </button>
         } @else {
@@ -190,6 +195,18 @@
 
     <!-- Clean Right Controls + Overflow Menu -->
     <div class="flex shrink-0 items-center gap-1">
+      @if (activeBoard(); as b) {
+        <button
+          type="button"
+          class="cartoon-pill-btn shrink-0 rounded-xl px-2 py-1 text-[11px] font-bold"
+          [class.cartoon-pill-btn--active]="linkCopied()"
+          title="Скопировать ссылку на board"
+          aria-label="Скопировать ссылку на board"
+          (click)="onCopyBoardLink(b)"
+        >
+          {{ linkCopied() ? '✓' : '🔗' }}
+        </button>
+      }
       <button
         type="button"
         class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
@@ -216,9 +233,10 @@
       @if (!mobileMode() || compact()) {
         <button
           type="button"
-          class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
+          class="cartoon-pill-btn shrink-0 whitespace-nowrap rounded-xl px-2 py-1 text-[11px] font-bold"
           [class.cartoon-pill-btn--active]="compact()"
-          [title]="compact() ? 'Вернуть 2 колонки' : 'Компактный режим'"
+          [title]="compact() ? 'Выйти из компактного режима (2 колонки)' : 'Компактный режим'"
+          [attr.aria-label]="compact() ? 'Выйти из компактного режима' : 'Компактный режим'"
           (click)="toggleCompact.emit()"
         >
           {{ compact() ? '⤢ 2 кол.' : '⤡' }}
@@ -245,7 +263,15 @@
         role="menu"
         (click)="$event.stopPropagation()"
       >
-        @if (activeBoard()) {
+        @if (activeBoard(); as b) {
+          <button
+            type="button"
+            class="header-menu-item flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
+            (click)="onCopyBoardLink(b); closeMenu()"
+          >
+            <span>🔗</span>
+            <span>Скопировать ссылку на board</span>
+          </button>
           <button
             type="button"
             class="header-menu-item flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
@@ -274,6 +300,22 @@
             <span class="flex items-center gap-2"><span>🔎</span><span>Поиск в чате</span></span>
             @if (mobileSearchOpen || messageSearch()) {
               <span class="text-[10px] opacity-75">вкл</span>
+            }
+          </button>
+        }
+
+        @if (!mobileMode() || compact()) {
+          <button
+            type="button"
+            class="header-menu-item flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
+            (click)="toggleCompact.emit(); closeMenu()"
+          >
+            <span class="flex items-center gap-2">
+              <span>{{ compact() ? '⤢' : '⤡' }}</span>
+              <span>{{ compact() ? 'Выйти из компактного режима' : 'Компактный режим' }}</span>
+            </span>
+            @if (compact()) {
+              <span class="text-[10px] opacity-75">2 кол.</span>
             }
           </button>
         }
@@ -320,6 +362,99 @@
       </div>
     }
   </header>
+
+  <!-- Single Boards Tabs Bar (LQ-5) -->
+  @if (activeBoard() && simpleBoards().length > 0) {
+    <div class="chat-subbar flex items-center gap-1.5 px-3 py-1" role="tablist" aria-label="Single Boards">
+      <div class="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <button
+          type="button"
+          role="tab"
+          class="quick-tag-chip shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold"
+          [class.quick-tag-chip--active]="selectedSimpleBoardId() === null"
+          [attr.aria-selected]="selectedSimpleBoardId() === null"
+          (click)="selectSimpleBoard.emit(null)"
+        >
+          💬 Все
+        </button>
+        @for (tab of simpleBoards(); track tab.id) {
+          <div class="inline-flex shrink-0 items-center">
+            <button
+              type="button"
+              role="tab"
+              class="quick-tag-chip inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold"
+              [class.quick-tag-chip--active]="selectedSimpleBoardId() === tab.id"
+              [attr.aria-selected]="selectedSimpleBoardId() === tab.id"
+              (click)="selectSimpleBoard.emit(tab.id)"
+            >
+              <span>{{ tab.icon }}</span>
+              <span class="max-w-[110px] truncate">{{ tab.title }}</span>
+              <span class="opacity-70">{{ simpleBoardCount(tab.id) }}</span>
+            </button>
+            @if (simpleBoards().length > 1 && selectedSimpleBoardId() === tab.id) {
+              <button
+                type="button"
+                class="chat-muted -ml-0.5 rounded-full px-1 text-[10px] font-bold hover:text-rose-500"
+                title="Удалить Single Board"
+                aria-label="Удалить Single Board"
+                (click)="deleteSimpleBoard.emit(tab.id)"
+              >
+                ×
+              </button>
+            }
+          </div>
+        }
+      </div>
+
+      @if (simpleBoardCreatorOpen()) {
+        <div class="flex shrink-0 items-center gap-1">
+          <input
+            type="text"
+            class="cartoon-search w-9 rounded-lg px-1 py-0.5 text-center text-[11px] outline-none"
+            [value]="newSimpleBoardIcon()"
+            (input)="onNewSbIconInput($event)"
+            maxlength="8"
+            aria-label="Иконка Single Board"
+          />
+          <input
+            type="text"
+            class="cartoon-search w-28 rounded-lg px-2 py-0.5 text-[11px] outline-none"
+            placeholder="Название…"
+            [value]="newSimpleBoardTitle()"
+            (input)="onNewSbTitleInput($event)"
+            (keydown.enter)="submitNewSimpleBoard()"
+            maxlength="48"
+            aria-label="Название Single Board"
+          />
+          <button
+            type="button"
+            class="cartoon-pill-btn cartoon-pill-btn--active rounded-lg px-2 py-0.5 text-[10.5px] font-bold"
+            [disabled]="savingSimpleBoard() || !newSimpleBoardTitle().trim()"
+            (click)="submitNewSimpleBoard()"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            class="cartoon-icon-btn h-6 w-6 rounded-lg text-[10px]"
+            (click)="simpleBoardCreatorOpen.set(false)"
+          >
+            ✕
+          </button>
+        </div>
+      } @else {
+        <button
+          type="button"
+          class="cartoon-icon-btn h-6 w-6 shrink-0 rounded-full text-xs font-extrabold"
+          title="Создать Single Board"
+          aria-label="Создать Single Board"
+          (click)="simpleBoardCreatorOpen.set(true)"
+        >
+          ＋
+        </button>
+      }
+    </div>
+  }
 
   <!-- Sub-bar: Message Search & Active Tag Filter -->
   @if ((!mobileMode() && (!compact() || activeTag())) || (mobileMode() && (mobileSearchOpen || activeTag()))) {
@@ -429,8 +564,20 @@
                 </div>
               </div>
 
-              <!-- Card Actions: Edit & Pin -->
-              <div class="flex shrink-0 items-center gap-1">
+              <!-- Card Actions: Single Board, Edit, Pin & Delete -->
+              <div class="relative flex shrink-0 items-center gap-1">
+                @if (simpleBoards().length > 0 && editingNoteId() !== note.id) {
+                  <button
+                    type="button"
+                    class="quick-card-action h-7 w-7 rounded-lg text-xs"
+                    [class.quick-card-action--active]="sbAssignNoteId() === note.id || note.simpleBoards.length > 0"
+                    title="Прикрепить к Single Board"
+                    aria-label="Прикрепить к Single Board"
+                    (click)="toggleSbAssignMenu(note.id, $event)"
+                  >
+                    🧩
+                  </button>
+                }
                 @if (note.editable && editingNoteId() !== note.id) {
                   <button
                     type="button"
@@ -452,12 +599,85 @@
                 >
                   📌
                 </button>
+                @if (confirmDeleteNoteId() === note.id) {
+                  <button
+                    type="button"
+                    class="rounded-lg bg-rose-600 px-2 py-1 text-[10.5px] font-bold text-white"
+                    [disabled]="deletingNoteId() === note.id"
+                    (click)="confirmDeleteNote(note.id)"
+                  >
+                    {{ deletingNoteId() === note.id ? '…' : 'Удалить?' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="quick-card-action h-7 w-6 rounded-lg text-[10px]"
+                    title="Отмена"
+                    (click)="cancelDeleteNote()"
+                  >
+                    ✕
+                  </button>
+                } @else {
+                  <button
+                    type="button"
+                    class="quick-card-action h-7 w-7 rounded-lg text-xs hover:text-rose-500"
+                    [title]="note.editable ? 'Удалить сообщение' : 'Скрыть запись'"
+                    [attr.aria-label]="note.editable ? 'Удалить сообщение' : 'Скрыть запись'"
+                    (click)="requestDeleteNote(note.id)"
+                  >
+                    🗑️
+                  </button>
+                }
+
+                @if (sbAssignNoteId() === note.id) {
+                  <div
+                    class="header-menu-popover absolute right-0 top-8 z-30 min-w-[180px] space-y-1 rounded-2xl p-2"
+                    (click)="$event.stopPropagation()"
+                  >
+                    <p class="chat-muted px-1 text-[10px] font-bold uppercase tracking-wider">Single Boards</p>
+                    @for (tab of simpleBoards(); track tab.id) {
+                      @let inTab = isNoteInSimpleBoard(note, tab.id);
+                      <button
+                        type="button"
+                        class="header-menu-item flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1 text-left text-[11px] font-bold"
+                        (click)="toggleNoteInSimpleBoard.emit({ noteId: note.id, tabId: tab.id })"
+                      >
+                        <span class="truncate">{{ tab.icon }} {{ tab.title }}</span>
+                        <span>{{ inTab ? '✓' : '+' }}</span>
+                      </button>
+                    }
+                  </div>
+                }
               </div>
             </div>
 
             <!-- Inline Editor OR Body Content -->
             @if (editingNoteId() === note.id) {
               <div class="quick-inline-editor mt-2 space-y-2">
+                <!-- Actor Switcher (LQ-4) -->
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="chat-muted text-[10px] font-bold">Персонаж:</span>
+                  @for (actor of quickActors(); track actor.id) {
+                    <button
+                      type="button"
+                      class="folder-pill rounded-full px-2 py-0.5 text-[10px] font-bold"
+                      [class.folder-pill--active]="editActorId() === actor.id"
+                      (click)="editActorId.set(actor.id)"
+                    >
+                      {{ shortHeroName(actor) }}
+                    </button>
+                  }
+                  <select
+                    class="cartoon-search min-w-[120px] rounded-lg px-2 py-0.5 text-[10.5px] font-semibold outline-none"
+                    [value]="editActorId() || ''"
+                    aria-label="Персонаж сообщения"
+                    (change)="onEditActorSelect($event)"
+                  >
+                    @for (a of actors(); track a.id) {
+                      <option [value]="a.id">{{ a.name }}</option>
+                    }
+                  </select>
+                </div>
+
                 <textarea
                   rows="3"
                   class="quick-inline-textarea w-full rounded-xl px-2.5 py-2 text-xs outline-none"
@@ -466,8 +686,79 @@
                   (input)="onEditInput($event)"
                   (keydown)="onEditKeydown($event, note.id)"
                 ></textarea>
-                <div class="flex items-center justify-between gap-2">
-                  <span class="chat-muted text-[10px]">Ctrl+Enter — сохранить · Esc — отмена</span>
+
+                <!-- Edit Media / Screenshot Attachments (LQ-4) -->
+                @if (editMedia().length > 0 || uploadingEditMedia()) {
+                  <div class="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5">
+                    @for (m of editMedia(); track m.id; let idx = $index) {
+                      <div class="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border" style="border-color: var(--tc-divider)">
+                        @if (m.kind === 'IMAGE') {
+                          <img [src]="m.thumbnailUrl || m.url" [alt]="m.filename || 'Скриншот'" class="h-full w-full object-cover" />
+                        } @else {
+                          <div class="flex h-full w-full items-center justify-center text-sm">📎</div>
+                        }
+                        <button
+                          type="button"
+                          class="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-black/75 text-[9px] font-bold text-white"
+                          title="Удалить вложение"
+                          (click)="removeEditMedia(idx)"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    }
+                    @if (uploadingEditMedia()) {
+                      <span class="chat-muted text-[10.5px]">Загружаем скриншот…</span>
+                    }
+                  </div>
+                }
+
+                <!-- Edit Hashtags (LQ-4) -->
+                <div class="flex flex-wrap items-center gap-1">
+                  @for (tag of editTags(); track tag) {
+                    <button
+                      type="button"
+                      class="quick-note-tag inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold"
+                      (click)="toggleEditTag(tag)"
+                      title="Убрать тег"
+                    >
+                      #{{ tag }} ×
+                    </button>
+                  }
+                  <input
+                    type="text"
+                    class="cartoon-search w-28 rounded-full px-2 py-0.5 text-[10.5px] outline-none"
+                    placeholder="+ #хештег"
+                    [value]="editTagInput()"
+                    (input)="onEditTagInput($event)"
+                    (keydown)="onEditTagInputKeydown($event)"
+                    (blur)="addEditTagFromInput()"
+                  />
+                </div>
+                <div class="flex flex-wrap items-center gap-1">
+                  @for (preset of quickTagPresets; track preset.tag) {
+                    <button
+                      type="button"
+                      class="folder-pill rounded-full px-1.5 py-0.5 text-[9.5px] font-bold"
+                      [class.folder-pill--active]="editTags().includes(preset.tag)"
+                      (click)="toggleEditTag(preset.tag)"
+                    >
+                      {{ preset.label }}
+                    </button>
+                  }
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <label
+                      class="cartoon-pill-btn inline-flex cursor-pointer items-center gap-1 rounded-xl px-2 py-1 text-[10.5px] font-bold"
+                      title="Прикрепить скриншот или файл (также работает Ctrl+V)"
+                    >
+                      <span>📎 Скриншот</span>
+                      <input type="file" accept="image/*" multiple class="hidden" (change)="onEditFileSelected($event)" />
+                    </label>
+                    <span class="chat-muted hidden text-[10px] sm:inline">Ctrl+V — вставить · Ctrl+Enter — сохранить</span>
+                  </div>
                   <div class="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -480,7 +771,7 @@
                     <button
                       type="button"
                       class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-3 py-1 text-[11px] font-bold"
-                      [disabled]="savingEditId() === note.id || !editDraft().trim()"
+                      [disabled]="savingEditId() === note.id || uploadingEditMedia() || !canSaveEdit(note)"
                       (click)="commitEdit(note.id)"
                     >
                       {{ savingEditId() === note.id ? '…' : 'Сохранить' }}
@@ -569,9 +860,18 @@
               </div>
             }
 
-            <!-- Tags -->
-            @if (note.tags.length > 0) {
+            <!-- Tags & Single Boards -->
+            @if (note.tags.length > 0 || note.simpleBoards.length > 0) {
               <div class="mt-2 flex flex-wrap gap-1">
+                @for (sb of note.simpleBoards; track sb.id) {
+                  <button
+                    type="button"
+                    class="board-folder-chip rounded-full px-2 py-0.5 text-[9.5px] font-bold"
+                    (click)="selectSimpleBoard.emit(sb.id)"
+                  >
+                    {{ sb.icon }} {{ sb.title }}
+                  </button>
+                }
                 @for (tag of note.tags; track tag) {
                   <button
                     type="button"
@@ -585,6 +885,13 @@
                 }
               </div>
             }
+
+            <!-- Web-style Reactions, Emotion Likes & Comments Bar -->
+            <app-quick-reactions-bar
+              [note]="note"
+              [compact]="compact()"
+              [mobileMode]="mobileMode()"
+            />
           </article>
         }
       </div>
