@@ -47,7 +47,7 @@
     "@capacitor/status-bar": "^9.0.2",
     "@lemon/boards-sdk": "file:../lemon-boards/packages/boards-sdk",
     "@lemon/heroes-sdk": "file:../lemon-heroes/packages/heroes-sdk",
-    "@lemon/mobile-shell": "file:../lemon-universal/packages/mobile-shell",
+    "@lemon/mobile-shell": "file:../lemon-mobile-shell",
     "@lemon/themes": "file:../lemon-themes",
     "@lemon/universe-ui": "file:../lemon-universal/packages/universe-ui",
     "rxjs": "~7.8.0",

@@ -8,7 +8,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $appDir = Split-Path -Parent $PSScriptRoot
-$sharedScript = Resolve-Path (Join-Path $appDir '..\lemon-universal\packages\mobile-shell\scripts\build-capacitor-apk.ps1')
+$sharedScript = Resolve-Path (Join-Path $appDir '..\lemon-mobile-shell\scripts\build-capacitor-apk.ps1')
 
 $env:LEMON_QUICK_CAP_TARGET = $Target
 $buildCmd = if ($Target -eq 'badge') { 'npm run badge:mobile:build' } else { 'npm run build' }
