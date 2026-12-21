@@ -12,9 +12,12 @@ import {
   normalizeReactionEmoji,
 } from '@lemon/boards-sdk';
 import { BoardsChatApiService } from './boards-chat-api.service';
+import { resolveHeroThumbUrl } from './board-logo.utils';
 import { QuickNoteView } from './chat-types';
 import { ChatWorkspaceStore } from './chat-workspace.store';
+import { EnvironmentService } from './environment.service';
 import { MobileBridgeService } from './mobile-bridge.service';
+import { perfMarkAction } from './quick-perf-monitor.service';
 
 const LIKE_ACTOR_KEY = 'lemon_quick_like_actor_id';
 const COMMENT_ACTOR_KEY = 'lemon_quick_comment_actor_id';
@@ -40,12 +43,19 @@ function writeStoredId(key: string, value: string): void {
 export class QuickSocialUiService {
   private readonly api = inject(BoardsChatApiService);
   private readonly store = inject(ChatWorkspaceStore);
+  private readonly env = inject(EnvironmentService);
   private readonly mobile = inject(MobileBridgeService);
 
   private readonly chosenLikeActorId = signal<string | null>(readStoredId(LIKE_ACTOR_KEY));
   private readonly chosenCommentActorId = signal<string | null>(readStoredId(COMMENT_ACTOR_KEY));
 
-  readonly actors = computed<BoardActor[]>(() => this.store.actors());
+  readonly actors = computed<BoardActor[]>(() => {
+    const heroesBase = this.env.current().heroesAssetsBase;
+    return this.store.actors().map((actor) => ({
+      ...actor,
+      avatarImageUrl: resolveHeroThumbUrl(actor.avatarImageUrl, heroesBase),
+    }));
+  });
 
   readonly likeActorId = computed<string>(() => this.resolveActorId(this.chosenLikeActorId()));
   readonly commentActorId = computed<string>(() => this.resolveActorId(this.chosenCommentActorId()));
@@ -107,6 +117,7 @@ export class QuickSocialUiService {
     this.closeQuickLike();
     this.actorMenuSearch.set('');
     this.actorMenu.set(this.clampPopoverRect(rect, 268, 300));
+    perfMarkAction('modal.open', 'reactionActorMenu');
   }
 
   closeActorMenu(): void {
@@ -120,6 +131,7 @@ export class QuickSocialUiService {
     this.quickLikeEmoji.set(normalizeReactionEmoji(initialEmoji));
     this.quickLikeComment.set('');
     this.quickLike.set({ note, ...pos });
+    perfMarkAction('modal.open', `quickLike:${initialEmoji ?? 'picker'}`);
   }
 
   closeQuickLike(): void {
@@ -191,6 +203,7 @@ export class QuickSocialUiService {
     this.historyNote.set(note);
     this.historySummary.set(null);
     this.historyLoading.set(true);
+    perfMarkAction('modal.open', `likesHistory:${note.id}`);
     try {
       const summary = await this.api.getNoteLikes(note.id);
       if (this.historyNote()?.id === note.id) {
@@ -237,6 +250,7 @@ export class QuickSocialUiService {
     this.emotionFilter.set(null);
     this.replyToComment.set(null);
     this.commentLoading.set(true);
+    perfMarkAction('modal.open', `comments:${note.id}`);
     try {
       const res = await this.api.listNoteComments(note.id);
       if (this.commentsNote()?.id === note.id) {

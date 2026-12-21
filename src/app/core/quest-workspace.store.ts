@@ -13,6 +13,7 @@ import {
 import { BoardsChatApiService } from './boards-chat-api.service';
 import { EnvironmentService } from './environment.service';
 import { MobileBridgeService } from './mobile-bridge.service';
+import { perfMarkAction } from './quick-perf-monitor.service';
 
 export interface QuestBoardProgressChip {
   dateKey: string;
@@ -151,6 +152,7 @@ export class QuestWorkspaceStore implements OnDestroy {
     this.activeSlug.set(slug);
     this.dateKey.set(targetDate);
     this.error.set(null);
+    perfMarkAction('quests.openBoard', `${slug}@${targetDate}`);
 
     const cached = this.readDayCache(slug, targetDate);
     if (cached) {
@@ -248,6 +250,7 @@ export class QuestWorkspaceStore implements OnDestroy {
     if (!slug) return;
     const nextStatus: QuestStatus =
       explicitStatus ?? (run.status === 'DONE' ? 'OPEN' : 'DONE');
+    perfMarkAction('quests.toggleRun', `${run.templateId}:${nextStatus}`);
 
     // Optimistic UI update
     const prevBundle = this.bundle();
@@ -259,11 +262,11 @@ export class QuestWorkspaceStore implements OnDestroy {
     void this.mobile.tapHaptic(nextStatus === 'DONE' ? 'medium' : 'light');
 
     try {
-      await this.api.toggleQuestRun(slug, run.templateId, {
+      const res = await this.api.toggleQuestRun(slug, run.templateId, {
         dateKey: this.dateKey(),
         status: nextStatus,
       });
-      await this.fetchDay(slug, this.dateKey(), false);
+      await this.applyReturnedBundleOrFetch(res, slug);
       if (nextStatus === 'DONE' && this.bundle()?.summary.overallPercent === 100) {
         void this.mobile.notifyHaptic('success');
       }
@@ -283,6 +286,7 @@ export class QuestWorkspaceStore implements OnDestroy {
     const slug = this.activeSlug();
     if (!slug) return;
     const busyKey = `${run.id}:${step.stepId}`;
+    perfMarkAction('quests.updateStep', `${step.stepId}:${patch.status || patch.executionMode || 'note'}`);
 
     // Optimistic step patch
     const prevBundle = this.bundle();
@@ -294,8 +298,8 @@ export class QuestWorkspaceStore implements OnDestroy {
     void this.mobile.tapHaptic(patch.status === 'DONE' ? 'medium' : 'light');
 
     try {
-      await this.api.updateQuestStepRun(slug, run.id, step.stepId, patch);
-      await this.fetchDay(slug, this.dateKey(), false);
+      const res = await this.api.updateQuestStepRun(slug, run.id, step.stepId, patch);
+      await this.applyReturnedBundleOrFetch(res, slug);
       const updatedRun = this.bundle()?.checklists.find((c) => c.id === run.id);
       if (patch.status === 'DONE' && updatedRun && updatedRun.progress.percent === 100) {
         void this.mobile.notifyHaptic('success');
@@ -333,10 +337,17 @@ export class QuestWorkspaceStore implements OnDestroy {
     if (!slug || this.syncingTasks()) return;
     this.syncingTasks.set(true);
     this.error.set(null);
+    perfMarkAction('quests.syncTasks', slug);
     try {
-      const next = await this.api.syncQuestTasks(slug, this.dateKey());
-      this.applyBundle(next);
-      this.showNotice('Статусы Lemon Tasks синхронизированы');
+      const res = await this.api.syncQuestTasks(slug, this.dateKey());
+      this.applyBundle(res.bundle);
+      if (!res.reachable) {
+        this.showNotice('Lemon Tasks недоступен — показаны сохранённые статусы');
+      } else if (res.updatedLinks > 0) {
+        this.showNotice(`Синхронизировано связей Lemon Tasks: ${res.updatedLinks}`);
+      } else {
+        this.showNotice('Статусы Lemon Tasks актуальны');
+      }
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));
     } finally {
@@ -349,8 +360,8 @@ export class QuestWorkspaceStore implements OnDestroy {
     if (!slug) return false;
     this.error.set(null);
     try {
-      await this.api.linkQuestToTask(slug, input);
-      await this.fetchDay(slug, this.dateKey(), false);
+      const res = await this.api.linkQuestToTask(slug, input);
+      await this.applyReturnedBundleOrFetch(res, slug);
       void this.mobile.notifyHaptic('success');
       this.showNotice(`Привязана задача ${input.taskKey}`);
       return true;
@@ -365,8 +376,12 @@ export class QuestWorkspaceStore implements OnDestroy {
     if (!slug) return false;
     this.error.set(null);
     try {
-      await this.api.createAndLinkQuestTask(slug, input);
-      await this.fetchDay(slug, this.dateKey(), false);
+      const res = await this.api.createAndLinkQuestTask(slug, input);
+      const maybeBundle =
+        res && typeof res === 'object' && 'bundle' in res
+          ? (res as { bundle?: unknown }).bundle
+          : res;
+      await this.applyReturnedBundleOrFetch(maybeBundle, slug);
       void this.mobile.notifyHaptic('success');
       this.showNotice('Задача создана в Lemon Tasks и привязана');
       return true;
@@ -406,7 +421,32 @@ export class QuestWorkspaceStore implements OnDestroy {
     }
   }
 
+  private async applyReturnedBundleOrFetch(candidate: unknown, slug: string): Promise<void> {
+    const b = candidate as Partial<QuestDayBundleView> | null | undefined;
+    if (
+      b &&
+      typeof b === 'object' &&
+      Array.isArray(b.routines) &&
+      Array.isArray(b.checklists) &&
+      Array.isArray(b.habits) &&
+      b.summary
+    ) {
+      this.applyBundle(b as QuestDayBundleView);
+      return;
+    }
+    await this.fetchDay(slug, this.dateKey(), false);
+  }
+
   private applyBundle(data: QuestDayBundleView): void {
+    if (
+      !data ||
+      !Array.isArray(data.routines) ||
+      !Array.isArray(data.checklists) ||
+      !Array.isArray(data.habits) ||
+      !data.summary
+    ) {
+      return;
+    }
     this.bundle.set(data);
     this.writeDayCache(data.boardSlug, data.dateKey, data);
     if (data.dateKey === todayLocalDateKey()) {

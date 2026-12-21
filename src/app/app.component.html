@@ -13,10 +13,11 @@
     <!-- Left Column / Mobile Boards & Folders Screen -->
     @if (effectiveMobileMode() ? mobile.mobileView() === 'boards' : !themeMode.compact()) {
       <div
-        [class]="effectiveMobileMode() ? 'pane-enter-left min-h-0 flex-1 w-full' : 'min-h-0 shrink-0'"
+        [class]="effectiveMobileMode() ? 'pane-enter-left min-h-0 flex-1 w-full' : 'min-h-0 shrink-0 h-full'"
         [style.width.px]="!effectiveMobileMode() ? effectiveSidebarWidth() : null"
       >
         <app-board-sidebar
+          class="block h-full min-h-0"
           [boards]="store.filteredBoards()"
           [totalBoardsCount]="store.boards().length"
           [folders]="store.folders()"
@@ -50,7 +51,7 @@
           (toggleThemeMode)="themeMode.toggleMode()"
           (toggleAlwaysOnTop)="themeMode.toggleAlwaysOnTop()"
           (toggleCompact)="themeMode.toggleCompact()"
-          (openAppSettings)="appSettingsOpen.set(true)"
+          (openAppSettings)="openAppSettings()"
           (selectFolder)="store.selectFolder($event)"
           (createFolder)="store.createFolder($event)"
           (updateFolder)="store.updateFolder($event.id, $event.patch)"
@@ -61,6 +62,7 @@
           (openBoardInfo)="store.openBoardModal($event)"
           (openFolderModal)="store.openFoldersManager($event)"
           (openFoldersManager)="store.openFoldersManager(null)"
+          (openQuickSaveLink)="store.openQuickSaveLinkModal()"
         />
       </div>
 
@@ -83,8 +85,9 @@
 
     <!-- Right Column / Mobile Chat Screen -->
     @if (!effectiveMobileMode() || mobile.mobileView() === 'chat') {
-      <div class="min-h-0 min-w-0 flex-1" [class.pane-enter-right]="effectiveMobileMode()">
+      <div class="h-full min-h-0 min-w-0 flex-1" [class.pane-enter-right]="effectiveMobileMode()">
         <app-chat-stage
+          class="block h-full min-h-0"
           [boards]="store.boards()"
           [activeBoard]="store.activeBoard()"
           [quickNotes]="store.quickNotes()"
@@ -92,6 +95,9 @@
           [quickActors]="store.quickActors()"
           [selectedActorId]="store.selectedActorId()"
           [loading]="store.loadingNotes()"
+          [loadingOlderNotes]="store.loadingOlderNotes()"
+          [hasMoreNotes]="store.hasMoreNotes()"
+          [totalNotesCount]="store.totalNotesCount()"
           [sending]="store.sending()"
           [savingEditId]="store.savingEditId()"
           [deletingNoteId]="store.deletingNoteId()"
@@ -140,9 +146,12 @@
           (backToBoards)="setMobileView('boards')"
           (uploadFiles)="store.uploadMediaFiles($event)"
           (removeMedia)="store.removePendingMedia($event)"
-          (openImage)="store.openLightbox($event.url, $event.caption)"
+          (openImage)="store.openLightbox($event.url, $event.caption, $event.thumbUrl)"
           (openBoardInfo)="store.openBoardModal()"
-          (openAppSettings)="appSettingsOpen.set(true)"
+          (openAppSettings)="openAppSettings()"
+          (openQuickSaveLink)="store.openQuickSaveLinkModal()"
+          (loadOlderNotes)="store.loadOlderNotes()"
+          (loadAllNotes)="store.loadAllNotes()"
         />
       </div>
     }
@@ -192,6 +201,8 @@
       [envKey]="env.activeKey()"
       [envOptions]="env.options"
       [folders]="store.folders()"
+      [boards]="store.boards()"
+      [creatingLinksBoard]="store.creatingBoard()"
       (close)="appSettingsOpen.set(false)"
       (folderLayoutChange)="themeMode.setFolderLayout($event)"
       (sidebarWidthChange)="themeMode.setSidebarWidth($event)"
@@ -203,6 +214,8 @@
       (envChange)="onEnvChange($event)"
       (editFolder)="openFolderFromSettings($event)"
       (checkUpdatesNow)="store.syncRemoteUpdates('manual')"
+      (createDefaultLinksBoard)="store.createDefaultLinksBoard()"
+      (openDefaultLinksBoard)="onOpenLinksBoardFromSettings($event)"
     />
   }
 
@@ -243,7 +256,7 @@
       (saveBoard)="store.updateBoard($event.slug, $event.patch)"
       (uploadLogo)="onUploadBoardLogo($event)"
       (assignFolder)="store.assignBoardFolder($event.board, $event.folderId)"
-      (openPhoto)="store.openLightbox($event.url, $event.caption)"
+      (openPhoto)="store.openLightbox($event.url, $event.caption, $event.thumbUrl)"
       (filterByTag)="store.toggleTagFilter($event)"
     />
   }
@@ -444,17 +457,29 @@
     />
   }
 
+  <!-- Quick Save Link Modal (manual or Android Share Intent) -->
+  @if (store.links.saveModalOpen()) {
+    <app-quick-save-link-modal
+      [boards]="store.boards()"
+      [saving]="store.savingLink()"
+      [creatingBoard]="store.creatingBoard()"
+      (close)="store.links.closeSaveModal()"
+      (submitLink)="onSubmitQuickLink($event)"
+      (createDefaultBoard)="onCreateDefaultLinksBoardFromModal()"
+    />
+  }
+
   <!-- Full-Window Image Lightbox (outside blurred panels so fixed inset-0 covers entire window) -->
   @if (store.lightboxImage(); as lb) {
     <div
-      class="quick-lightbox fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-5 backdrop-blur-sm"
+      class="quick-lightbox fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/88 p-4 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-label="Просмотр изображения"
       (click)="store.closeLightbox()"
     >
       <div
-        class="flex w-full max-w-4xl items-center justify-between gap-2 pb-3 text-white"
+        class="flex w-full max-w-4xl shrink-0 items-center justify-between gap-2 pb-3 text-white"
         (click)="$event.stopPropagation()"
       >
         <span class="truncate text-xs font-bold">{{ lb.caption }}</span>
@@ -479,12 +504,42 @@
         </div>
       </div>
 
-      <img
-        [src]="lb.url"
-        [alt]="lb.caption"
-        class="max-h-[82vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl"
+      <div
+        class="relative flex min-h-0 w-full flex-1 items-center justify-center"
         (click)="$event.stopPropagation()"
-      />
+      >
+        @if (lightboxLoading() && !lightboxFailed()) {
+          <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div class="rounded-2xl bg-white/10 px-4 py-2 text-xs font-bold text-white">
+              ⏳ Загружаем изображение…
+            </div>
+          </div>
+        }
+        @if (lightboxFailed()) {
+          <div class="flex max-w-sm flex-col items-center gap-2 rounded-2xl bg-white/10 p-5 text-center text-white">
+            <span class="text-2xl">🖼️</span>
+            <p class="text-xs font-bold">Не удалось загрузить изображение в предпросмотре</p>
+            <a
+              [href]="lb.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="rounded-xl bg-white/20 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/30"
+              (click)="openExternal(lb.url, $event)"
+            >
+              ↗ Открыть оригинал
+            </a>
+          </div>
+        } @else {
+          <img
+            [src]="lightboxSrc() || lb.url"
+            [alt]="lb.caption"
+            class="block max-h-[82vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl transition-opacity duration-150"
+            [class.opacity-0]="lightboxLoading()"
+            (load)="onLightboxLoad()"
+            (error)="onLightboxError()"
+          />
+        }
+      </div>
     </div>
   }
 
@@ -543,11 +598,24 @@
     @if (store.toast(); as toast) {
       <div
         role="status"
-        class="toast-banner fixed left-1/2 z-50 max-w-[92vw] -translate-x-1/2 truncate rounded-full px-4 py-2 text-xs font-bold"
-        [class]="effectiveMobileMode() ? 'top-3' : 'bottom-5'"
+        class="toast-banner fixed left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-full px-4 py-2 text-xs font-bold"
+        [class]="effectiveMobileMode() ? 'top-3 mt-safe' : 'bottom-5'"
       >
-        ✨ {{ toast }}
+        <span class="truncate">✨ {{ toast }}</span>
+        @if (store.links.lastSavedToastAction(); as savedAction) {
+          <button
+            type="button"
+            class="delta-badge shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold"
+            (click)="onOpenSavedLinkBoard(savedAction.boardSlug)"
+          >
+            Открыть →
+          </button>
+        }
       </div>
     }
+  }
+
+  @if (perf.enabled()) {
+    <app-perf-hud />
   }
 </div>

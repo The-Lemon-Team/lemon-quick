@@ -1,5 +1,5 @@
 <div
-  class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-5"
+  class="fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-3 sm:p-5"
   role="dialog"
   aria-modal="true"
   aria-label="Настройки приложения"
@@ -209,7 +209,70 @@
         </div>
       </section>
 
-      <!-- 5. Background Resume Updates & Notifications -->
+      <!-- 5. Default Board for Saving Links -->
+      <section class="folder-editor-card space-y-2.5 rounded-2xl p-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">🔗 Сохранение ссылок</span>
+          @if (activeDefaultLinksBoard(); as defBoard) {
+            <button
+              type="button"
+              class="board-folder-chip rounded-full px-2 py-0.5 text-[10px] font-bold"
+              (click)="openDefaultLinksBoard.emit(defBoard.slug)"
+            >
+              Открыть →
+            </button>
+          }
+        </div>
+
+        <lemon-themed-select
+          class="block w-full"
+          [options]="linksBoardOptions()"
+          [value]="links.defaultBoardSlug()"
+          [searchable]="true"
+          searchPlaceholder="Найти доску…"
+          placeholder="Выберите доску по умолчанию…"
+          placement="up"
+          panelWidthClass="w-full min-w-[260px]"
+          ariaLabel="Доска по умолчанию для сохранения ссылок"
+          (valueChange)="links.setDefaultBoardSlug($event)"
+        />
+
+        <div class="flex flex-wrap gap-2">
+          @if (!activeDefaultLinksBoard()) {
+            <button
+              type="button"
+              class="cartoon-pill-btn rounded-xl px-3 py-1.5 text-xs font-bold disabled:opacity-50"
+              [disabled]="creatingLinksBoard()"
+              (click)="createDefaultLinksBoard.emit()"
+            >
+              {{ creatingLinksBoard() ? '⏳ Создаём…' : '＋ Создать «🔗 Ссылки»' }}
+            </button>
+          } @else {
+            <button
+              type="button"
+              class="cartoon-pill-btn rounded-xl px-2.5 py-1.5 text-xs font-bold"
+              (click)="links.setDefaultBoardSlug(null)"
+            >
+              Сбросить
+            </button>
+          }
+
+          <button
+            type="button"
+            class="folder-pill rounded-xl px-3 py-1.5 text-xs font-bold"
+            [class.folder-pill--active]="links.instantSave()"
+            (click)="links.setInstantSave(!links.instantSave())"
+          >
+            ⚡ Сохранять сразу: {{ links.instantSave() ? 'вкл' : 'выкл' }}
+          </button>
+        </div>
+
+        <p class="chat-muted text-[10.5px] leading-snug">
+          В браузере или другом приложении нажмите «Поделиться → Lemon Quick» — ссылка сохранится в выбранную доску.
+        </p>
+      </section>
+
+      <!-- 6. Background Resume Updates & Notifications -->
       <section class="folder-editor-card space-y-2 rounded-2xl p-3">
         <div class="flex items-center justify-between gap-2">
           <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">🔔 Обновления и нотификации</span>
@@ -259,6 +322,24 @@
             }
           </div>
         }
+      </section>
+
+      <!-- 7. Diagnostics & Perf HUD -->
+      <section class="folder-editor-card space-y-2 rounded-2xl p-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">📊 Диагностика и профилирование</span>
+          <button
+            type="button"
+            class="folder-pill rounded-xl px-3 py-1 text-xs font-bold"
+            [class.folder-pill--active]="perf.enabled()"
+            (click)="togglePerfMode()"
+          >
+            {{ perf.enabled() ? '📊 Perf HUD: вкл' : '📊 Perf HUD: выкл' }}
+          </button>
+        </div>
+        <p class="chat-muted text-[10.5px] leading-snug">
+          Включает плавающий счётчик CD-циклов, Long Tasks, DOM-узлов и API-вызовов (аналог <code>?perf=1</code>).
+        </p>
       </section>
     </div>
 

@@ -37,6 +37,7 @@ import {
   UpdateQuestTemplateInput,
 } from '@lemon/boards-sdk';
 import { EnvironmentService } from './environment.service';
+import { isQuickPerfEnabled, perfRecordDuration } from './quick-perf-monitor.service';
 
 export interface QuickNoteLikeMutationResult {
   like: BoardNoteLikeEventView;
@@ -78,6 +79,44 @@ export interface QuickNoteCommentDeleteResult {
   emotionsSummary: Array<{ emoji: string; count: number }>;
   commentsCount: number;
   note: BoardNoteView;
+}
+
+export interface BoardNotesPageResult {
+  notes: BoardNoteView[];
+  total: number;
+  hasMore: boolean;
+}
+
+export interface QuestSyncTasksResult {
+  reachable: boolean;
+  updatedLinks: number;
+  bundle: QuestDayBundleView;
+}
+
+export interface QuestCreateTaskResult {
+  task: unknown | null;
+  reachable: boolean;
+  bundle: QuestDayBundleView;
+}
+
+function isQuestDayBundle(value: unknown): value is QuestDayBundleView {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<QuestDayBundleView>;
+  return (
+    Array.isArray(candidate.routines) &&
+    Array.isArray(candidate.checklists) &&
+    Array.isArray(candidate.habits) &&
+    Boolean(candidate.summary)
+  );
+}
+
+function unwrapQuestBundle(payload: unknown): QuestDayBundleView | null {
+  if (isQuestDayBundle(payload)) return payload;
+  if (payload && typeof payload === 'object') {
+    const nested = (payload as { bundle?: unknown }).bundle;
+    if (isQuestDayBundle(nested)) return nested;
+  }
+  return null;
 }
 
 export function toApiErrorMessage(err: unknown): string {
@@ -152,15 +191,59 @@ export class BoardsChatApiService {
     return this.request<{ deleted: boolean }>('DELETE', `/board-folders/${encodeURIComponent(id)}`);
   }
 
-  listNotes(slug: string, _limit?: number): Promise<BoardNoteView[]> {
+  listNotes(slug: string, limit?: number): Promise<BoardNoteView[]> {
+    if (typeof limit === 'number' && Number.isFinite(limit) && limit > 0) {
+      return this.listRecentNotes(slug, limit, 'recent');
+    }
     return this.request<BoardNoteView[]>('GET', `/boards/${encodeURIComponent(slug)}/notes`);
   }
 
   listRecentNotes(slug: string, limit = 40, sort: BoardNoteSort = 'recent'): Promise<BoardNoteView[]> {
     const params = new HttpParams()
-      .set('limit', String(Math.max(1, Math.min(200, Math.floor(limit)))))
+      .set('limit', String(Math.max(1, Math.min(500, Math.floor(limit)))))
       .set('sort', sort);
     return this.request<BoardNoteView[]>('GET', `/boards/${encodeURIComponent(slug)}/notes`, undefined, params);
+  }
+
+  async listNotesPage(
+    slug: string,
+    limit = 60,
+    offset = 0,
+    sort: BoardNoteSort = 'recent',
+  ): Promise<BoardNotesPageResult> {
+    const safeLimit = Math.max(1, Math.min(500, Math.floor(limit)));
+    const safeOffset = Math.max(0, Math.floor(offset));
+    const params = new HttpParams()
+      .set('limit', String(safeLimit))
+      .set('offset', String(safeOffset))
+      .set('sort', sort);
+    const url = `${this.base}/boards/${encodeURIComponent(slug)}/notes`;
+    try {
+      const t0 = isQuickPerfEnabled() ? performance.now() : 0;
+      const resp = await firstValueFrom(
+        this.http.get<BoardNoteView[]>(url, { params, observe: 'response' }),
+      );
+      const notes = Array.isArray(resp.body) ? resp.body : [];
+      if (isQuickPerfEnabled()) {
+        const bytes = JSON.stringify(notes).length;
+        perfRecordDuration(
+          safeOffset > 0 ? 'api.notesOlder' : 'api.notesPage',
+          performance.now() - t0,
+          bytes,
+          `${slug} (${notes.length})`,
+        );
+      }
+      const totalHeader = Number(resp.headers.get('X-Total-Count'));
+      const hasMoreHeader = resp.headers.get('X-Has-More');
+      const total = Number.isFinite(totalHeader) && totalHeader >= 0 ? totalHeader : safeOffset + notes.length;
+      const hasMore =
+        hasMoreHeader !== null
+          ? hasMoreHeader === 'true'
+          : safeOffset + notes.length < total;
+      return { notes, total, hasMore };
+    } catch (err) {
+      throw new Error(toApiErrorMessage(err));
+    }
   }
 
   createNote(slug: string, input: CreateNoteInput): Promise<BoardNoteView> {
@@ -328,36 +411,41 @@ export class BoardsChatApiService {
     );
   }
 
-  applyQuestStarterPreset(slug: string, dateKey?: string): Promise<QuestDayBundleView> {
+  async applyQuestStarterPreset(slug: string, dateKey?: string): Promise<QuestDayBundleView> {
     let params = new HttpParams();
     if (dateKey) params = params.set('date', dateKey);
-    return this.request<QuestDayBundleView>(
+    const res = await this.request<{ createdCount?: number; bundle?: QuestDayBundleView } | QuestDayBundleView>(
       'POST',
       `/boards/${encodeURIComponent(slug)}/quests/preset/starter`,
       {},
       params,
     );
+    const bundle = unwrapQuestBundle(res);
+    if (!bundle) {
+      throw new Error('Некорректный ответ сервера при создании стартового набора квестов');
+    }
+    return bundle;
   }
 
-  toggleQuestRun(
+  async toggleQuestRun(
     slug: string,
     templateId: string,
     input: ToggleQuestRunInput,
-  ): Promise<QuestDailyRunView> {
-    return this.request<QuestDailyRunView>(
+  ): Promise<QuestDayBundleView | QuestDailyRunView> {
+    return this.request<QuestDayBundleView | QuestDailyRunView>(
       'PATCH',
       `/boards/${encodeURIComponent(slug)}/quests/runs/${encodeURIComponent(templateId)}/toggle`,
       input,
     );
   }
 
-  updateQuestStepRun(
+  async updateQuestStepRun(
     slug: string,
     runId: string,
     stepId: string,
     input: UpdateQuestStepRunInput,
-  ): Promise<QuestStepRunView> {
-    return this.request<QuestStepRunView>(
+  ): Promise<QuestDayBundleView | QuestStepRunView> {
+    return this.request<QuestDayBundleView | QuestStepRunView>(
       'PATCH',
       `/boards/${encodeURIComponent(slug)}/quests/runs/${encodeURIComponent(runId)}/steps/${encodeURIComponent(stepId)}`,
       input,
@@ -375,15 +463,25 @@ export class BoardsChatApiService {
     );
   }
 
-  syncQuestTasks(slug: string, dateKey?: string): Promise<QuestDayBundleView> {
+  async syncQuestTasks(slug: string, dateKey?: string): Promise<QuestSyncTasksResult> {
     let params = new HttpParams();
     if (dateKey) params = params.set('date', dateKey);
-    return this.request<QuestDayBundleView>(
+    const res = await this.request<Partial<QuestSyncTasksResult> | QuestDayBundleView>(
       'POST',
       `/boards/${encodeURIComponent(slug)}/quests/tasks/sync`,
       {},
       params,
     );
+    const bundle = unwrapQuestBundle(res);
+    if (!bundle) {
+      throw new Error('Некорректный ответ сервера при синхронизации Lemon Tasks');
+    }
+    const meta = res as Partial<QuestSyncTasksResult>;
+    return {
+      reachable: meta.reachable ?? bundle.tasksBridgeReachable ?? true,
+      updatedLinks: typeof meta.updatedLinks === 'number' ? meta.updatedLinks : 0,
+      bundle,
+    };
   }
 
   listTasksBridgeBoards(): Promise<{ reachable: boolean; boards: Array<{ id: string; title: string; keyPrefix?: string }> }> {
@@ -410,16 +508,19 @@ export class BoardsChatApiService {
     return this.request('GET', '/quests/tasks-bridge/search', undefined, params);
   }
 
-  linkQuestToTask(slug: string, input: LinkQuestToTaskInput): Promise<QuestTemplateView> {
-    return this.request<QuestTemplateView>(
+  linkQuestToTask(slug: string, input: LinkQuestToTaskInput): Promise<QuestDayBundleView | QuestTemplateView> {
+    return this.request<QuestDayBundleView | QuestTemplateView>(
       'POST',
       `/boards/${encodeURIComponent(slug)}/quests/tasks/link`,
       input,
     );
   }
 
-  createAndLinkQuestTask(slug: string, input: CreateTaskFromQuestInput): Promise<QuestTemplateView> {
-    return this.request<QuestTemplateView>(
+  async createAndLinkQuestTask(
+    slug: string,
+    input: CreateTaskFromQuestInput,
+  ): Promise<QuestCreateTaskResult | QuestTemplateView> {
+    return this.request<QuestCreateTaskResult | QuestTemplateView>(
       'POST',
       `/boards/${encodeURIComponent(slug)}/quests/tasks/create`,
       input,
@@ -430,11 +531,28 @@ export class BoardsChatApiService {
     const form = new FormData();
     form.append('file', file);
     form.append('folderPath', 'boards');
+    const t0 = isQuickPerfEnabled() ? performance.now() : 0;
     try {
-      return await firstValueFrom(this.http.post<BoardNoteMedia>(`${this.base}/media/upload`, form));
+      const res = await firstValueFrom(this.http.post<BoardNoteMedia>(`${this.base}/media/upload`, form));
+      if (isQuickPerfEnabled()) {
+        perfRecordDuration('api.mediaUpload', performance.now() - t0, file.size, file.name);
+      }
+      return res;
     } catch (err) {
       throw new Error(toApiErrorMessage(err));
     }
+  }
+
+  private classifyApiBucket(path: string): string {
+    if (path.includes('/quests')) return 'api.quests';
+    if (path.includes('/likes') || path.includes('/comments') || path.includes('/reactions')) {
+      return 'api.social';
+    }
+    if (path.includes('/notes')) return 'api.notes';
+    if (path.startsWith('/board-folders')) return 'api.folders';
+    if (path.startsWith('/actors')) return 'api.actors';
+    if (path.startsWith('/boards')) return 'api.boards';
+    return 'api.other';
   }
 
   private async request<T>(
@@ -445,6 +563,7 @@ export class BoardsChatApiService {
   ): Promise<T> {
     const url = `${this.base}${path}`;
     const options = params ? { params } : {};
+    const t0 = isQuickPerfEnabled() ? performance.now() : 0;
     try {
       const obs =
         method === 'GET'
@@ -454,7 +573,12 @@ export class BoardsChatApiService {
             : method === 'POST'
               ? this.http.post<T>(url, body ?? {}, options)
               : this.http.patch<T>(url, body ?? {}, options);
-      return await firstValueFrom(obs);
+      const res = await firstValueFrom(obs);
+      if (isQuickPerfEnabled()) {
+        const bytes = res ? JSON.stringify(res).length : 0;
+        perfRecordDuration(this.classifyApiBucket(path), performance.now() - t0, bytes, `${method} ${path}`);
+      }
+      return res;
     } catch (err) {
       throw new Error(toApiErrorMessage(err));
     }

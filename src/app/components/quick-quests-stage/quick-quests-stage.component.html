@@ -93,11 +93,12 @@
           }
         </div>
 
-        <div class="no-scrollbar flex items-center gap-1 overflow-x-auto" role="tablist" aria-label="Фильтр квестов">
+        <div class="no-scrollbar flex items-center gap-1 overflow-x-auto pr-2" role="tablist" aria-label="Фильтр квестов">
           <button
             type="button"
             role="tab"
-            class="quick-tag-chip shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold"
+            class="quick-tag-chip shrink-0 rounded-full font-bold"
+            [class]="mobileMode() ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[10.5px]'"
             [class.quick-tag-chip--active]="quests.kindFilter() === 'ALL'"
             (click)="quests.kindFilter.set('ALL')"
           >
@@ -106,7 +107,8 @@
           <button
             type="button"
             role="tab"
-            class="quick-tag-chip shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold"
+            class="quick-tag-chip shrink-0 rounded-full font-bold"
+            [class]="mobileMode() ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[10.5px]'"
             [class.quick-tag-chip--active]="quests.kindFilter() === 'ROUTINE'"
             (click)="quests.kindFilter.set('ROUTINE')"
           >
@@ -115,7 +117,8 @@
           <button
             type="button"
             role="tab"
-            class="quick-tag-chip shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold"
+            class="quick-tag-chip shrink-0 rounded-full font-bold"
+            [class]="mobileMode() ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[10.5px]'"
             [class.quick-tag-chip--active]="quests.kindFilter() === 'CHECKLIST'"
             (click)="quests.kindFilter.set('CHECKLIST')"
           >
@@ -124,7 +127,8 @@
           <button
             type="button"
             role="tab"
-            class="quick-tag-chip shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold"
+            class="quick-tag-chip shrink-0 rounded-full font-bold"
+            [class]="mobileMode() ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[10.5px]'"
             [class.quick-tag-chip--active]="quests.kindFilter() === 'HABIT_TREND'"
             (click)="quests.kindFilter.set('HABIT_TREND')"
           >
@@ -733,7 +737,7 @@
   <!-- ══════════ CREATE QUEST MODAL ══════════ -->
   @if (createOpen()) {
     <div
-      class="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-3 backdrop-blur-[2px]"
+      class="absolute inset-0 z-40 flex items-center justify-center bg-black/60 p-3"
       role="dialog"
       aria-modal="true"
       aria-label="Создать квест"
@@ -894,7 +898,7 @@
   <!-- ══════════ LEMON TASKS BRIDGE MODAL ══════════ -->
   @if (taskModalRun(); as modalRun) {
     <div
-      class="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-3 backdrop-blur-[2px]"
+      class="absolute inset-0 z-40 flex items-center justify-center bg-black/60 p-3"
       role="dialog"
       aria-modal="true"
       aria-label="Связать с Lemon Tasks"

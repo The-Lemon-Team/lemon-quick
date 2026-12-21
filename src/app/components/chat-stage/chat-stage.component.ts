@@ -30,6 +30,8 @@ import { QuickNoteEditPayload, QuickNoteView, LightboxImage, QUICK_TAG_PRESETS }
 import { ChatWorkspaceStore } from '../../core/chat-workspace.store';
 import { EnvironmentService } from '../../core/environment.service';
 import { MobileBridgeService } from '../../core/mobile-bridge.service';
+import { QuickMarkdownPipe } from '../../core/quick-markdown.pipe';
+import { perfMarkAction } from '../../core/quick-perf-monitor.service';
 import { QuickSocialUiService } from '../../core/quick-social-ui.service';
 import { QuestWorkspaceStore } from '../../core/quest-workspace.store';
 import { UpdatesDeltaService } from '../../core/updates-delta.service';
@@ -39,7 +41,13 @@ import { QuickReactionsBarComponent } from '../quick-reactions-bar/quick-reactio
 @Component({
   selector: 'app-chat-stage',
   standalone: true,
-  imports: [ActorAvatarComponent, ChatComposerComponent, QuickReactionsBarComponent, QuickQuestsStageComponent],
+  imports: [
+    ActorAvatarComponent,
+    ChatComposerComponent,
+    QuickReactionsBarComponent,
+    QuickQuestsStageComponent,
+    QuickMarkdownPipe,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './chat-stage.component.html',
 })
@@ -61,6 +69,9 @@ export class ChatStageComponent implements OnDestroy {
   readonly quickActors = input<BoardActor[]>([]);
   readonly selectedActorId = input<string | null>(null);
   readonly loading = input(false);
+  readonly loadingOlderNotes = input(false);
+  readonly hasMoreNotes = input(false);
+  readonly totalNotesCount = input(0);
   readonly sending = input(false);
   readonly savingEditId = input<string | null>(null);
   readonly deletingNoteId = input<string | null>(null);
@@ -116,6 +127,9 @@ export class ChatStageComponent implements OnDestroy {
   readonly openImage = output<LightboxImage>();
   readonly openBoardInfo = output<void>();
   readonly openAppSettings = output<void>();
+  readonly openQuickSaveLink = output<void>();
+  readonly loadOlderNotes = output<void>();
+  readonly loadAllNotes = output<void>();
 
   readonly editingNoteId = signal<string | null>(null);
   readonly editDraft = signal('');
@@ -134,8 +148,17 @@ export class ChatStageComponent implements OnDestroy {
   readonly boardPickerOpen = signal(false);
   readonly compactBoardSearch = signal('');
   readonly stageView = signal<'quests' | 'chat'>('chat');
+  readonly visibleLimit = signal(35);
 
+  private readonly INITIAL_VISIBLE_NOTES = 35;
+  private readonly VISIBLE_NOTES_STEP = 25;
   private lastStageBoardSlug = '';
+  private lastBoardKey = '';
+  private lastNewestNoteId = '';
+  private expandingOlder = false;
+  private prevScrollHeight = 0;
+  private prevScrollTop = 0;
+  private readonly unsubBack: () => void;
 
   readonly isQuestBoard = computed(() => isQuestsCapableBoard(this.activeBoard()));
 
@@ -164,15 +187,24 @@ export class ChatStageComponent implements OnDestroy {
     return this.boardFolders(b);
   });
 
+  readonly visibleNotes = computed<QuickNoteView[]>(() => {
+    const all = this.quickNotes();
+    const limit = this.visibleLimit();
+    return all.length > limit ? all.slice(all.length - limit) : all;
+  });
+
+  readonly hiddenOlderCount = computed(() =>
+    Math.max(0, this.quickNotes().length - this.visibleNotes().length),
+  );
+
   readonly firstNewNoteId = computed<string | null>(() => {
     const set = this.newNoteIds();
     if (!set.size) return null;
-    return this.quickNotes().find((n) => set.has(n.id))?.id ?? null;
+    return this.visibleNotes().find((n) => set.has(n.id))?.id ?? null;
   });
 
   readonly activeBoardNewCount = computed(() => this.newNoteIds().size);
 
-  private lastScrollKey = '';
   mobileSearchOpen = false;
 
   @HostListener('document:click')
@@ -191,7 +223,11 @@ export class ChatStageComponent implements OnDestroy {
   toggleMenu(event: Event): void {
     event.stopPropagation();
     this.boardPickerOpen.set(false);
-    this.menuOpen.update((v) => !v);
+    this.menuOpen.update((v) => {
+      const next = !v;
+      if (next) perfMarkAction('ui.chatMenu', 'open');
+      return next;
+    });
   }
 
   closeMenu(): void {
@@ -202,7 +238,10 @@ export class ChatStageComponent implements OnDestroy {
     event.stopPropagation();
     this.menuOpen.set(false);
     this.boardPickerOpen.update((v) => {
-      if (!v) this.compactBoardSearch.set('');
+      if (!v) {
+        this.compactBoardSearch.set('');
+        perfMarkAction('ui.boardPicker', 'open');
+      }
       return !v;
     });
   }
@@ -262,30 +301,93 @@ export class ChatStageComponent implements OnDestroy {
       { allowSignalWrites: true },
     );
 
-    effect(() => {
-      const boardSlug = this.activeBoard()?.slug ?? '';
-      const count = this.quickNotes().length;
-      const compactMode = this.compact();
-      const key = `${boardSlug}:${count}:${compactMode}`;
-      if (count > 0 && key !== this.lastScrollKey) {
-        this.lastScrollKey = key;
-        setTimeout(() => this.scrollToBottom(), 0);
-      }
-    });
+    effect(
+      () => {
+        const boardSlug = this.activeBoard()?.slug ?? '';
+        const compactMode = this.compact();
+        const view = this.stageView();
+        const all = this.quickNotes();
+        const newestId = all.length ? all[all.length - 1].id : '';
+        const boardKey = `${boardSlug}:${compactMode}:${view}`;
 
-    effect(() => {
-      const targetId = this.updates.highlightedNoteId();
-      if (!targetId) return;
-      setTimeout(() => {
-        const container = this.feedScroller()?.nativeElement;
-        if (!container) return;
-        const card = container.querySelector<HTMLElement>(`[data-note-id="${targetId}"]`);
-        card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 80);
-    });
+        if (boardKey !== this.lastBoardKey) {
+          this.lastBoardKey = boardKey;
+          this.lastNewestNoteId = newestId;
+          this.visibleLimit.set(this.INITIAL_VISIBLE_NOTES);
+          if (all.length > 0 && view === 'chat') {
+            setTimeout(() => this.scrollToBottom(), 0);
+          }
+          return;
+        }
 
-    this.mobile.registerBackHandler(() => {
+        if (this.expandingOlder) {
+          this.expandingOlder = false;
+          const el = this.feedScroller()?.nativeElement;
+          if (el) {
+            requestAnimationFrame(() => {
+              el.scrollTop = this.prevScrollTop + (el.scrollHeight - this.prevScrollHeight);
+            });
+          }
+          return;
+        }
+
+        if (newestId && newestId !== this.lastNewestNoteId) {
+          const wasEmpty = !this.lastNewestNoteId;
+          this.lastNewestNoteId = newestId;
+          const el = this.feedScroller()?.nativeElement;
+          const nearBottom = el ? el.scrollHeight - el.scrollTop - el.clientHeight < 140 : true;
+          if (wasEmpty || nearBottom) {
+            setTimeout(() => this.scrollToBottom(), 0);
+          }
+        }
+      },
+      { allowSignalWrites: true },
+    );
+
+    effect(
+      () => {
+        const targetId = this.updates.highlightedNoteId();
+        if (!targetId) return;
+        const all = this.quickNotes();
+        const idx = all.findIndex((n) => n.id === targetId);
+        if (idx >= 0) {
+          const neededLimit = all.length - idx + 5;
+          if (neededLimit > this.visibleLimit()) {
+            this.visibleLimit.set(neededLimit);
+          }
+        }
+        setTimeout(() => {
+          const container = this.feedScroller()?.nativeElement;
+          if (!container) return;
+          const card = container.querySelector<HTMLElement>(`[data-note-id="${targetId}"]`);
+          card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 80);
+      },
+      { allowSignalWrites: true },
+    );
+
+    this.unsubBack = this.mobile.registerPriorityBackHandler(() => {
       if (this.social.closeAllOverlays()) {
+        return true;
+      }
+      if (this.sbAssignNoteId()) {
+        this.sbAssignNoteId.set(null);
+        return true;
+      }
+      if (this.simpleBoardCreatorOpen()) {
+        this.simpleBoardCreatorOpen.set(false);
+        return true;
+      }
+      if (this.confirmDeleteNoteId()) {
+        this.confirmDeleteNoteId.set(null);
+        return true;
+      }
+      if (this.menuOpen()) {
+        this.menuOpen.set(false);
+        return true;
+      }
+      if (this.boardPickerOpen()) {
+        this.boardPickerOpen.set(false);
         return true;
       }
       if (this.editingNoteId()) {
@@ -298,15 +400,35 @@ export class ChatStageComponent implements OnDestroy {
         return true;
       }
       return false;
-    });
+    }, 90);
   }
 
   ngOnDestroy(): void {
-    this.mobile.registerBackHandler(() => false);
+    this.unsubBack();
   }
 
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
+    if (this.sbAssignNoteId()) {
+      this.sbAssignNoteId.set(null);
+      return;
+    }
+    if (this.simpleBoardCreatorOpen()) {
+      this.simpleBoardCreatorOpen.set(false);
+      return;
+    }
+    if (this.confirmDeleteNoteId()) {
+      this.confirmDeleteNoteId.set(null);
+      return;
+    }
+    if (this.menuOpen()) {
+      this.menuOpen.set(false);
+      return;
+    }
+    if (this.boardPickerOpen()) {
+      this.boardPickerOpen.set(false);
+      return;
+    }
     if (this.editingNoteId()) {
       this.cancelEdit();
     }
@@ -541,10 +663,17 @@ export class ChatStageComponent implements OnDestroy {
     this.simpleBoardCreatorOpen.set(false);
   }
 
-  openLightbox(url: string, caption?: string | null): void {
+  onAuthorAvatarClick(note: QuickNoteView): void {
+    if (!note.actorId) return;
+    perfMarkAction('ui.avatarClick', note.actorId);
+    this.actorChange.emit(note.actorId);
+  }
+
+  openLightbox(url: string, caption?: string | null, thumbUrl?: string | null): void {
     this.openImage.emit({
       url,
       caption: caption?.trim() || 'Изображение',
+      thumbUrl: thumbUrl ?? null,
     });
   }
 
@@ -611,11 +740,45 @@ export class ChatStageComponent implements OnDestroy {
 
   setStageView(view: 'quests' | 'chat'): void {
     this.stageView.set(view);
+    perfMarkAction('ui.stageView', view);
     if (view === 'quests') {
       const slug = this.activeBoard()?.slug;
       if (slug) {
         void this.quests.openBoard(slug);
       }
+    }
+  }
+
+  onFeedScroll(): void {
+    const el = this.feedScroller()?.nativeElement;
+    if (!el || el.scrollTop > 120) return;
+    if (this.hiddenOlderCount() > 0 || (this.hasMoreNotes() && !this.loadingOlderNotes())) {
+      this.revealOrLoadOlder();
+    }
+  }
+
+  revealOrLoadOlder(): void {
+    const el = this.feedScroller()?.nativeElement;
+    if (el) {
+      this.prevScrollHeight = el.scrollHeight;
+      this.prevScrollTop = el.scrollTop;
+    }
+    if (this.hiddenOlderCount() > 0) {
+      this.expandingOlder = true;
+      this.visibleLimit.update((v) => v + this.VISIBLE_NOTES_STEP);
+      perfMarkAction('ui.scrollReveal', `limit=${this.visibleLimit()}`);
+      if (el) {
+        requestAnimationFrame(() => {
+          this.expandingOlder = false;
+          el.scrollTop = this.prevScrollTop + (el.scrollHeight - this.prevScrollHeight);
+        });
+      }
+      return;
+    }
+    if (this.hasMoreNotes() && !this.loadingOlderNotes()) {
+      this.expandingOlder = true;
+      perfMarkAction('ui.scrollReveal', 'fetch-older');
+      this.loadOlderNotes.emit();
     }
   }
 

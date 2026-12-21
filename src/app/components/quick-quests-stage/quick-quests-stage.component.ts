@@ -1,6 +1,8 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  HostListener,
+  OnDestroy,
   computed,
   inject,
   input,
@@ -18,6 +20,7 @@ import {
 } from '@lemon/boards-sdk';
 import { BoardsChatApiService } from '../../core/boards-chat-api.service';
 import { MobileBridgeService } from '../../core/mobile-bridge.service';
+import { perfMarkAction } from '../../core/quick-perf-monitor.service';
 import {
   QuestWorkspaceStore,
   TasksBridgeBoardSummary,
@@ -55,10 +58,44 @@ const MONTH_RU = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', '�
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './quick-quests-stage.component.html',
 })
-export class QuickQuestsStageComponent {
+export class QuickQuestsStageComponent implements OnDestroy {
   readonly quests = inject(QuestWorkspaceStore);
   private readonly api = inject(BoardsChatApiService);
   private readonly mobile = inject(MobileBridgeService);
+  private readonly unsubBack: () => void;
+
+  constructor() {
+    this.unsubBack = this.mobile.registerPriorityBackHandler(() => {
+      if (this.taskModalRun()) {
+        this.closeTaskModal();
+        return true;
+      }
+      if (this.createOpen()) {
+        this.closeCreateModal();
+        return true;
+      }
+      return false;
+    }, 110);
+  }
+
+  ngOnDestroy(): void {
+    this.unsubBack();
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.taskModalRun()) {
+      this.closeTaskModal();
+      return;
+    }
+    if (this.createOpen()) {
+      this.closeCreateModal();
+      return;
+    }
+    if (this.confirmDeleteId()) {
+      this.confirmDeleteId.set(null);
+    }
+  }
 
   readonly compact = input(false);
   readonly mobileMode = input(false);
@@ -166,6 +203,7 @@ export class QuickQuestsStageComponent {
   }
 
   toggleChecklistCollapse(runId: string): void {
+    perfMarkAction('ui.questChecklistToggle', runId);
     this.collapsedChecklists.update((set) => {
       const next = new Set(set);
       if (next.has(runId)) next.delete(runId);
@@ -276,6 +314,7 @@ export class QuickQuestsStageComponent {
     this.draftExecMode.set('MANUAL');
     this.draftStepsText.set('');
     this.createOpen.set(true);
+    perfMarkAction('modal.open', `quest-create:${chosen}`);
   }
 
   selectDraftKind(kind: QuestKind): void {
@@ -336,6 +375,7 @@ export class QuickQuestsStageComponent {
     this.taskModalTab.set('link');
     this.taskSearch.set('');
     this.newTaskTitle.set(run.template.title);
+    perfMarkAction('modal.open', `quest-tasks-bridge:${run.templateId}`);
     await this.loadTasksBridgeData('');
   }
 

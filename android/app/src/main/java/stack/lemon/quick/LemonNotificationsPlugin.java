@@ -33,6 +33,27 @@ public class LemonNotificationsPlugin extends Plugin {
     private static final String CHANNEL_ID = "lemon_quick_updates";
     private static final String CHANNEL_NAME = "Обновления досок";
     private static final int SUMMARY_NOTIFICATION_ID = 4270;
+    private static final Object PENDING_LOCK = new Object();
+    private static String pendingBoardSlug = null;
+
+    public static void setPendingBoardSlug(String slug) {
+        if (slug == null || slug.trim().isEmpty()) return;
+        synchronized (PENDING_LOCK) {
+            pendingBoardSlug = slug.trim();
+        }
+    }
+
+    @PluginMethod
+    public void consumePendingBoardSlug(PluginCall call) {
+        String slug;
+        synchronized (PENDING_LOCK) {
+            slug = pendingBoardSlug;
+            pendingBoardSlug = null;
+        }
+        JSObject ret = new JSObject();
+        ret.put("boardSlug", slug != null ? slug : "");
+        call.resolve(ret);
+    }
 
     @Override
     public void load() {

@@ -340,6 +340,15 @@
         <button
           type="button"
           class="header-menu-item flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
+          (click)="openQuickSaveLink.emit(); closeMenu()"
+        >
+          <span>🔗</span>
+          <span>Сохранить ссылку</span>
+        </button>
+
+        <button
+          type="button"
+          class="header-menu-item flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
           (click)="openAppSettings.emit(); closeMenu()"
         >
           <span>⚙️</span>
@@ -431,11 +440,12 @@
   <!-- Single Boards Tabs Bar (LQ-5) -->
   @if (activeBoard() && simpleBoards().length > 0) {
     <div class="chat-subbar flex items-center gap-1.5 px-3 py-1" role="tablist" aria-label="Single Boards">
-      <div class="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+      <div class="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-2">
         <button
           type="button"
           role="tab"
-          class="quick-tag-chip shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold"
+          class="quick-tag-chip shrink-0 rounded-full font-bold"
+          [class]="mobileMode() ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[10.5px]'"
           [class.quick-tag-chip--active]="selectedSimpleBoardId() === null"
           [attr.aria-selected]="selectedSimpleBoardId() === null"
           (click)="selectSimpleBoard.emit(null)"
@@ -447,7 +457,8 @@
             <button
               type="button"
               role="tab"
-              class="quick-tag-chip inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold"
+              class="quick-tag-chip inline-flex items-center gap-1 rounded-full font-bold"
+              [class]="mobileMode() ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[10.5px]'"
               [class.quick-tag-chip--active]="selectedSimpleBoardId() === tab.id"
               [attr.aria-selected]="selectedSimpleBoardId() === tab.id"
               (click)="selectSimpleBoard.emit(tab.id)"
@@ -585,7 +596,11 @@
   }
 
   <!-- Feed (Gemini-style centered readable column that compresses cleanly on narrow windows) -->
-  <div #feedScroller class="scroll-thin chat-feed-surface chat-feed-vars min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+  <div
+    #feedScroller
+    class="scroll-thin chat-feed-surface chat-feed-vars min-h-0 flex-1 overflow-y-auto px-3 py-2.5"
+    (scroll)="onFeedScroll()"
+  >
     <div class="mx-auto flex w-full max-w-[820px] min-w-0 flex-col gap-2">
     @if (loading() && !quickNotes().length) {
       <div class="flex flex-col gap-2.5 py-1" aria-label="Загружаем сообщения">
@@ -613,7 +628,35 @@
       </div>
     } @else {
       <div class="flex flex-col gap-2">
-        @for (note of quickNotes(); track note.id) {
+        @if (hiddenOlderCount() > 0 || hasMoreNotes()) {
+          <div class="flex flex-wrap items-center justify-center gap-1.5 py-1">
+            <button
+              type="button"
+              class="cartoon-pill-btn rounded-full px-3 py-1 text-[11px] font-bold"
+              [disabled]="loadingOlderNotes()"
+              (click)="revealOrLoadOlder()"
+            >
+              @if (loadingOlderNotes()) {
+                ⏳ Загружаем ранние сообщения…
+              } @else if (hiddenOlderCount() > 0) {
+                ↑ Показать более ранние (скрыто {{ hiddenOlderCount() }})
+              } @else {
+                ↑ Загрузить более ранние (показано {{ quickNotes().length }} из {{ totalNotesCount() }})
+              }
+            </button>
+            @if (hasMoreNotes() && (messageSearch() || pinnedOnly() || activeTag())) {
+              <button
+                type="button"
+                class="folder-pill rounded-full px-2.5 py-1 text-[10.5px] font-bold"
+                [disabled]="loadingOlderNotes()"
+                (click)="loadAllNotes.emit()"
+              >
+                Загрузить все
+              </button>
+            }
+          </div>
+        }
+        @for (note of visibleNotes(); track note.id) {
           @let isNew = isNewNote(note.id);
           @let isHighlighted = updates.highlightedNoteId() === note.id;
           @if (firstNewNoteId() === note.id) {
@@ -634,12 +677,22 @@
             <!-- Note Header -->
             <div class="flex items-start justify-between gap-2">
               <div class="flex min-w-0 items-center gap-2">
-                <lemon-actor-avatar
-                  [avatar]="note.actorAvatar"
-                  [imageUrl]="note.actorImageUrl"
-                  [displayName]="note.actorName"
-                  containerClass="w-7 h-7 rounded-full overflow-hidden shrink-0"
-                />
+                <button
+                  type="button"
+                  class="shrink-0 rounded-full transition hover:scale-105 focus:outline-none"
+                  [class.cursor-pointer]="!!note.actorId"
+                  [class.cursor-default]="!note.actorId"
+                  [title]="note.actorId ? 'Ответить от имени ' + note.actorName : note.actorName"
+                  [attr.aria-label]="note.actorId ? 'Выбрать персонажа ' + note.actorName : note.actorName"
+                  (click)="onAuthorAvatarClick(note)"
+                >
+                  <lemon-actor-avatar
+                    [avatar]="note.actorAvatar"
+                    [imageUrl]="note.actorImageUrl"
+                    [displayName]="note.actorName"
+                    containerClass="w-7 h-7 rounded-full overflow-hidden shrink-0"
+                  />
+                </button>
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-1.5">
                     <span class="truncate text-xs font-extrabold">{{ note.actorName }}</span>
@@ -658,7 +711,7 @@
                     }
                   </div>
                   <div class="chat-muted flex flex-wrap items-center gap-1.5 text-[10px]">
-                    <span>{{ formatNoteTime(note.createdAt) }}</span>
+                    <span>{{ note.formattedTime }}</span>
                     @if (note.badge) {
                       <span>· {{ note.badge }}</span>
                     }
@@ -888,9 +941,10 @@
               </div>
             } @else {
               @if (note.content) {
-                <p class="mt-2 whitespace-pre-wrap break-words text-[13px] leading-relaxed">
-                  {{ note.content }}
-                </p>
+                <div
+                  class="quick-md-body mt-2 whitespace-pre-wrap break-words text-[13px] leading-relaxed"
+                  [innerHTML]="note.content | quickMarkdown"
+                ></div>
               }
 
               <!-- Interactive TODO Checklist -->
@@ -942,7 +996,7 @@
                       type="button"
                       class="quick-media-thumb group relative overflow-hidden rounded-xl"
                       [title]="m.caption || m.filename || 'Открыть изображение'"
-                      (click)="openLightbox(m.fullUrl, m.caption || m.filename)"
+                      (click)="openLightbox(m.fullUrl, m.caption || m.filename, m.thumbUrl)"
                     >
                       <img
                         [src]="m.thumbUrl"
@@ -1010,11 +1064,12 @@
   <footer class="chat-composer-wrap chat-feed-vars px-3 pb-safe-composer pt-2">
     <div class="mx-auto w-full max-w-[820px] min-w-0">
     <!-- Quick Tag Chips -->
-    <div class="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Быстрые теги">
+    <div class="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto pr-3" role="group" aria-label="Быстрые теги">
       @for (preset of quickTagPresets; track preset.tag) {
         <button
           type="button"
-          class="quick-tag-chip shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold transition"
+          class="quick-tag-chip shrink-0 rounded-full font-bold transition"
+          [class]="mobileMode() ? 'px-2 py-0.5 text-[10.5px]' : 'px-2.5 py-1 text-[11px]'"
           [class.quick-tag-chip--urgent]="preset.urgent"
           [class.quick-tag-chip--active]="isQuickTagSelected(preset.tag)"
           (click)="toggleQuickTag.emit(preset.tag)"
@@ -1026,14 +1081,14 @@
 
     <!-- Pending Media Previews -->
     @if (pendingMedia().length) {
-      <div class="no-scrollbar mb-2 flex items-center gap-2 overflow-x-auto pb-0.5">
-        @for (item of pendingMedia(); track $index) {
+      <div class="no-scrollbar mb-2 flex items-center gap-2 overflow-x-auto pb-0.5 pr-3">
+        @for (item of pendingMedia(); track item.id || item.previewUrl || $index) {
           <div class="media-preview-chip quick-media-thumb relative h-14 w-14 shrink-0 overflow-hidden rounded-xl">
             <img
               [src]="item.previewUrl"
               [alt]="item.filename || 'Вложение'"
               class="h-full w-full cursor-pointer object-cover"
-              (click)="openLightbox(item.previewUrl, item.filename || 'Вложение')"
+              (click)="openLightbox(item.previewUrl, item.filename || 'Вложение', item.previewUrl)"
             />
             <button
               type="button"
@@ -1049,7 +1104,7 @@
     }
 
     <!-- 1-click favorite heroes row + Photo Upload + TODO Mode toggle -->
-    <div class="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto">
+    <div class="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto pr-3">
       <label
         class="cartoon-pill-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold"
         [class.opacity-60]="uploadingMedia()"
@@ -1074,6 +1129,16 @@
         (click)="toggleTodoMode.emit()"
       >
         ☑️ TODO
+      </button>
+
+      <button
+        type="button"
+        class="cartoon-pill-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold"
+        title="Быстро сохранить ссылку"
+        aria-label="Сохранить ссылку"
+        (click)="openQuickSaveLink.emit()"
+      >
+        🔗
       </button>
 
       @if (quickActors().length) {

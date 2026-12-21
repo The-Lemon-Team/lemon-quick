@@ -27,11 +27,28 @@ export interface NativeUpdateNotificationPayload {
   lines?: string[];
 }
 
+export interface NativeSharePayload {
+  hasShare: boolean;
+  text: string;
+  subject: string;
+  receivedAt?: number;
+}
+
 interface LemonNotificationsPlugin {
   checkNotificationPermission(): Promise<{ display?: string }>;
   requestNotificationPermission(): Promise<{ display?: string }>;
   notifyUpdates(payload: NativeUpdateNotificationPayload): Promise<{ posted?: boolean; reason?: string }>;
   clearAll(): Promise<void>;
+  consumePendingBoardSlug?(): Promise<{ boardSlug?: string }>;
+}
+
+interface LemonSystemUiPlugin {
+  setSystemBars(options: { theme: ThemeMode; backgroundColor: string }): Promise<void>;
+}
+
+interface LemonSharePlugin {
+  consumePendingShare(): Promise<NativeSharePayload>;
+  readClipboardText(): Promise<{ text?: string }>;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -79,10 +96,21 @@ export class MobileBridgeService implements OnDestroy {
 
   async syncStatusBar(palette: ThemePaletteId, mode: ThemeMode): Promise<void> {
     const tokens = getThemeTokens(palette, mode);
+    const bg = tokens.surfaces.platform;
     await shellSyncStatusBar({
       theme: mode,
-      backgroundColor: tokens.surfaces.platform,
+      backgroundColor: bg,
     });
+    if (this.isNative) {
+      const sysUi = getCapacitor()?.Plugins?.['LemonSystemUi'] as LemonSystemUiPlugin | undefined;
+      if (sysUi?.setSystemBars) {
+        try {
+          await sysUi.setSystemBars({ theme: mode, backgroundColor: bg });
+        } catch {
+          // safe no-op
+        }
+      }
+    }
   }
 
   async tapHaptic(style: 'light' | 'medium' = 'light'): Promise<void> {
@@ -115,7 +143,7 @@ export class MobileBridgeService implements OnDestroy {
       listener(!document.hidden);
     };
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted || (typeof document !== 'undefined' && !document.hidden)) {
+      if (event.persisted) {
         listener(true);
       }
     };
@@ -196,6 +224,20 @@ export class MobileBridgeService implements OnDestroy {
       if (slug) onBoardSlug(slug);
     };
     window.addEventListener('lemonOpenBoardFromNotification', handler);
+    if (this.isNative) {
+      const plugin = this.getNotificationsPlugin();
+      if (plugin?.consumePendingBoardSlug) {
+        void plugin
+          .consumePendingBoardSlug()
+          .then((res) => {
+            const slug = res?.boardSlug?.trim();
+            if (slug) onBoardSlug(slug);
+          })
+          .catch(() => {
+            // safe no-op
+          });
+      }
+    }
     return () => window.removeEventListener('lemonOpenBoardFromNotification', handler);
   }
 
@@ -271,8 +313,60 @@ export class MobileBridgeService implements OnDestroy {
     }
   }
 
+  subscribeSharedLink(onReceived: () => void): () => void {
+    if (typeof window === 'undefined') return () => {};
+    const handler = () => onReceived();
+    window.addEventListener('lemonSharedLinkReceived', handler);
+    return () => window.removeEventListener('lemonSharedLinkReceived', handler);
+  }
+
+  async consumePendingShare(): Promise<NativeSharePayload | null> {
+    if (!this.isNative) return null;
+    const plugin = this.getSharePlugin();
+    if (!plugin) return null;
+    try {
+      const res = await plugin.consumePendingShare();
+      if (!res?.hasShare) return null;
+      return {
+        hasShare: true,
+        text: (res.text ?? '').trim(),
+        subject: (res.subject ?? '').trim(),
+        receivedAt: res.receivedAt,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async readClipboardText(): Promise<string> {
+    if (this.isNative) {
+      const plugin = this.getSharePlugin();
+      if (plugin) {
+        try {
+          const res = await plugin.readClipboardText();
+          const text = (res?.text ?? '').trim();
+          if (text) return text;
+        } catch {
+          // fallback to web clipboard API
+        }
+      }
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+      try {
+        return (await navigator.clipboard.readText()).trim();
+      } catch {
+        return '';
+      }
+    }
+    return '';
+  }
+
   private getNotificationsPlugin(): LemonNotificationsPlugin | null {
     return (getCapacitor()?.Plugins?.['LemonNotifications'] as LemonNotificationsPlugin | undefined) ?? null;
+  }
+
+  private getSharePlugin(): LemonSharePlugin | null {
+    return (getCapacitor()?.Plugins?.['LemonShare'] as LemonSharePlugin | undefined) ?? null;
   }
 
   private normalizePermission(raw: string | undefined): NativeNotificationPermissionState {

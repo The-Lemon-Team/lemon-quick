@@ -1,0 +1,57 @@
+<aside
+  class="fixed z-[260] flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-1.5 rounded-full border border-violet-500/40 bg-slate-900/95 px-2.5 py-1 font-mono text-[10px] text-slate-100 shadow-lg"
+  [class]="mobile.isMobileMode() ? 'right-2 top-14' : 'bottom-2 right-3'"
+  aria-label="Perf Telemetry HUD"
+>
+  <button
+    type="button"
+    class="font-bold text-violet-300"
+    [title]="collapsed() ? 'Развернуть Perf HUD' : 'Свернуть Perf HUD'"
+    (click)="toggleCollapsed()"
+  >
+    📊{{ collapsed() ? ' ' + summary().cdCycles + '/' + summary().longTasks : ' PERF' }}
+  </button>
+
+  @if (!collapsed()) {
+    <span title="Angular Change Detection cycles">CD:{{ summary().cdCycles }}</span>
+    <span [class.text-amber-300]="summary().longTasks > 0" title="Main-thread Long Tasks (>50ms)">
+      LT:{{ summary().longTasks }}
+    </span>
+    <span title="DOM nodes / <img> elements">DOM:{{ summary().domNodes }}/{{ summary().imgCount }}</span>
+    <span title="API calls / UI actions / Modals opened">
+      API:{{ summary().apiCalls }} · Act:{{ summary().actions }} · Mod:{{ summary().modals }}
+    </span>
+    <button
+      type="button"
+      data-perf-save
+      [disabled]="saving()"
+      (click)="saveReport()"
+      class="rounded-full bg-violet-600 px-2 py-0.5 font-sans text-[10px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+      title="Сохранить FE+BE perf-отчёт на сервер (или скачать JSON)"
+    >
+      {{ saving() ? '…' : '💾 Отчёт' }}
+    </button>
+    <button
+      type="button"
+      data-perf-reset
+      (click)="resetCounters()"
+      class="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] transition hover:bg-white/20"
+      title="Сбросить счётчики FE и BE"
+      aria-label="Сбросить perf"
+    >
+      ↺
+    </button>
+    <button
+      type="button"
+      (click)="perf.disable()"
+      class="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] transition hover:bg-white/20"
+      title="Выключить perf-режим"
+      aria-label="Закрыть perf"
+    >
+      ✕
+    </button>
+    @if (statusText()) {
+      <span class="max-w-[180px] truncate text-emerald-300" [title]="statusText()">{{ statusText() }}</span>
+    }
+  }
+</aside>

@@ -130,6 +130,7 @@ const state = {
   folders: [],
   actors: [],
   notes: [],
+  visibleLimit: 35,
   renderedSig: '',
   editingNoteId: null,
   editDraft: null,
@@ -645,9 +646,9 @@ function sortNotesNewestFirst(list) {
 function notesSignature(notes) {
   if (!notes.length) return 'empty';
   let sig = `${notes.length}`;
-  for (let i = 0; i < Math.min(notes.length, 40); i += 1) {
+  for (let i = 0; i < Math.min(notes.length, 80); i += 1) {
     const n = notes[i];
-    sig += `|${n.id}:${n.updatedAt || n.createdAt}:${n.isPinned ? 1 : 0}`;
+    sig += `|${n.id}:${n.updatedAt || n.createdAt}:${n.isPinned ? 1 : 0}:${(n.content || '').length}:${(n.tags || []).length}`;
   }
   return sig;
 }
@@ -1060,7 +1061,7 @@ function renderActorList() {
 }
 
 function renderFeed(scrollTopReset = false, force = false) {
-  const renderKey = `${state.activeSlug}|${state.filter}|${state.tagFilter || ''}|${state.editingNoteId || ''}|${notesSignature(state.notes)}`;
+  const renderKey = `${state.activeSlug}|${state.filter}|${state.tagFilter || ''}|${state.editingNoteId || ''}|${state.visibleLimit}|${notesSignature(state.notes)}`;
   if (!force && renderKey === state.renderedSig) {
     if (scrollTopReset) {
       el.feedContainer.scrollTop = 0;
@@ -1101,8 +1102,9 @@ function renderFeed(scrollTopReset = false, force = false) {
     return;
   }
 
+  const shown = filtered.slice(0, state.visibleLimit);
   const frag = document.createDocumentFragment();
-  for (const note of filtered) {
+  for (const note of shown) {
     const isBug = (note.tags || []).some((t) => ['bug', 'баг'].includes(t.toLowerCase()));
     const article = document.createElement('article');
     article.className = `lemon-chat-message${isBug ? ' is-bug' : ''}`;
@@ -1414,6 +1416,20 @@ function renderFeed(scrollTopReset = false, force = false) {
     article.append(av, body, actions);
     frag.appendChild(article);
   }
+  if (filtered.length > shown.length) {
+    const moreWrap = document.createElement('div');
+    moreWrap.style.cssText = 'display:flex;justify-content:center;padding:8px 0 4px;';
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'mini-pill';
+    moreBtn.textContent = `Показать ещё (${filtered.length - shown.length})`;
+    moreBtn.addEventListener('click', () => {
+      state.visibleLimit += 25;
+      renderFeed(false);
+    });
+    moreWrap.appendChild(moreBtn);
+    frag.appendChild(moreWrap);
+  }
   el.feedList.appendChild(frag);
 
   if (scrollTopReset) {
@@ -1454,9 +1470,7 @@ function updateSendState() {
 
 function fetchNotesDedup(slug) {
   if (inFlightNotes.has(slug)) return inFlightNotes.get(slug);
-  // Request without ?limit because lemon-boards orders ASC before slicing limit,
-  // which would cut off newest messages on boards with >80 notes.
-  const req = apiFetch(`/boards/${encodeURIComponent(slug)}/notes`)
+  const req = apiFetch(`/boards/${encodeURIComponent(slug)}/notes?limit=${NOTES_LIMIT}&sort=recent`)
     .then((rawNotes) => {
       const notes = sortNotesNewestFirst(Array.isArray(rawNotes) ? rawNotes : []);
       notesCache.set(slug, { notes, fetchedAt: Date.now() });
@@ -1486,6 +1500,7 @@ function openBoardFromHome(slug) {
 async function selectBoard(slug) {
   state.activeSlug = slug;
   state.tagFilter = null;
+  state.visibleLimit = 35;
   saveLS('qb_board', slug);
   const board = state.boards.find((b) => b.slug === slug);
   const isQuests = isQuestsCapableBoard(board);
@@ -2320,7 +2335,10 @@ function renderQuestsStage() {
           `/boards/${encodeURIComponent(state.activeSlug)}/quests/preset/starter?date=${encodeURIComponent(state.questDateKey || todayLocalDateKey())}`,
           { method: 'POST', body: '{}' },
         );
-        state.questBundle = res;
+        const bundle = res && res.bundle ? res.bundle : res;
+        if (bundle && Array.isArray(bundle.routines)) {
+          state.questBundle = bundle;
+        }
         renderQuestsStage();
         showToast('✨ Стартовый набор создан');
       } catch (err) {
@@ -2645,9 +2663,19 @@ el.qSyncTasksBtn?.addEventListener('click', async () => {
       `/boards/${encodeURIComponent(state.activeSlug)}/quests/tasks/sync?date=${encodeURIComponent(state.questDateKey || todayLocalDateKey())}`,
       { method: 'POST', body: '{}' },
     );
-    state.questBundle = data;
-    renderQuestsStage();
-    showToast('🔗 Статусы Lemon Tasks обновлены');
+    const bundle = data && data.bundle ? data.bundle : data;
+    if (bundle && Array.isArray(bundle.routines)) {
+      state.questBundle = bundle;
+      renderQuestsStage();
+    }
+    const updatedLinks = typeof data?.updatedLinks === 'number' ? data.updatedLinks : 0;
+    showToast(
+      data?.reachable === false
+        ? '⚠️ Lemon Tasks недоступен'
+        : updatedLinks > 0
+          ? `🔗 Синхронизировано связей: ${updatedLinks}`
+          : '🔗 Статусы Lemon Tasks актуальны',
+    );
   } catch (err) {
     showToast(`⚠️ ${err.message}`);
   }

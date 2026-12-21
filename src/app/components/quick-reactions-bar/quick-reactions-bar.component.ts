@@ -1,8 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { BoardActor, NoteReactionSummary } from '@lemon/boards-sdk';
 import { ActorAvatarComponent } from '@lemon/universe-ui';
+import { resolveHeroThumbUrl } from '../../core/board-logo.utils';
 import { QuickNoteView } from '../../core/chat-types';
 import { EnvironmentService } from '../../core/environment.service';
+import { perfMarkAction } from '../../core/quick-perf-monitor.service';
 import { QuickSocialUiService } from '../../core/quick-social-ui.service';
 
 @Component({
@@ -44,11 +46,7 @@ export class QuickReactionsBarComponent {
 
   actorImageUrl(actorId: string): string | null {
     const actor = this.actorsMap().get(actorId);
-    if (!actor?.avatarImageUrl) return null;
-    if (/^(?:https?:|data:|blob:)/i.test(actor.avatarImageUrl)) return actor.avatarImageUrl;
-    const base = this.env.current().heroesAssetsBase.replace(/\/+$/, '');
-    const p = actor.avatarImageUrl.startsWith('/') ? actor.avatarImageUrl : `/${actor.avatarImageUrl}`;
-    return base ? `${base}${p}` : p;
+    return resolveHeroThumbUrl(actor?.avatarImageUrl, this.env.current().heroesAssetsBase);
   }
 
   pillTitle(reaction: NoteReactionSummary): string {
@@ -62,12 +60,14 @@ export class QuickReactionsBarComponent {
 
   onActorClick(event: MouseEvent): void {
     event.stopPropagation();
+    perfMarkAction('ui.avatarClick', 'reaction-actor');
     const el = event.currentTarget as HTMLElement | null;
     this.social.openActorMenu(el?.getBoundingClientRect());
   }
 
   onPillClick(event: MouseEvent, emoji: string): void {
     event.stopPropagation();
+    perfMarkAction('ui.reactionPill', emoji);
     const el = event.currentTarget as HTMLElement | null;
     this.social.openQuickLike(this.note(), el?.getBoundingClientRect(), emoji);
   }

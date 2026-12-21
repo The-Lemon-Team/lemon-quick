@@ -1,4 +1,4 @@
-import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Injectable, NgZone, OnDestroy, computed, inject, signal } from '@angular/core';
 import {
   BoardActor,
   BoardFolderView,
@@ -15,7 +15,7 @@ import {
 } from '@lemon/boards-sdk';
 import { ChatAttachment, ChatComposerActor, ChatMessage, ChatSendEvent } from '@lemon/universe-ui';
 import { BoardsChatApiService } from './boards-chat-api.service';
-import { isQuestsCapableBoard } from './board-logo.utils';
+import { isQuestsCapableBoard, resolveBoardAssetUrl, resolveHeroThumbUrl } from './board-logo.utils';
 import {
   BoardFolderFilter,
   LightboxImage,
@@ -27,19 +27,78 @@ import {
 } from './chat-types';
 import { EnvironmentService } from './environment.service';
 import { IdentityService } from './identity.service';
-import { MobileBridgeService } from './mobile-bridge.service';
+import { MobileBridgeService, NativeSharePayload } from './mobile-bridge.service';
+import {
+  QuickLinksService,
+  extractFirstUrl,
+  extractLinkFromShare,
+  formatUrlLabel,
+} from './quick-links.service';
+import {
+  isQuickPerfEnabled,
+  perfCount,
+  perfMarkAction,
+  perfMeasure,
+  perfRecordDuration,
+} from './quick-perf-monitor.service';
 import { UpdatesDeltaService } from './updates-delta.service';
 
 const LAST_BOARD_KEY = 'lemon_timelines_chat_last_board';
 const LAST_ACTOR_KEY = 'lemon_timelines_chat_last_actor';
 const LAST_FOLDER_KEY = 'lemon_timelines_chat_last_folder';
+const INITIAL_NOTES_PAGE_SIZE = 60;
+const OLDER_NOTES_PAGE_SIZE = 50;
+const NOTES_STALE_MS = 8_000;
 
-function resolveAssetUrl(rawUrl: string | null | undefined, base: string): string | null {
-  if (!rawUrl) return null;
-  if (/^(?:https?:|data:|blob:)/i.test(rawUrl)) return rawUrl;
-  const cleanBase = base.replace(/\/+$/, '');
-  const cleanPath = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
-  return cleanBase ? `${cleanBase}${cleanPath}` : cleanPath;
+interface CachedBoardNotes {
+  notes: BoardNoteView[];
+  total: number;
+  hasMore: boolean;
+  fetchedAt: number;
+}
+
+function computeNotesSignature(notes: readonly BoardNoteView[]): string {
+  if (!notes.length) return '0';
+  const parts: string[] = [String(notes.length)];
+  for (const n of notes) {
+    const todoDone = n.todoItems ? n.todoItems.filter((t) => t.completed).length : 0;
+    parts.push(
+      `${n.id}:${n.updatedAt || n.createdAt}:${n.isPinned ? 1 : 0}:${n.likesCount ?? 0}:${n.commentsCount ?? 0}:${todoDone}`,
+    );
+  }
+  return parts.join('|');
+}
+
+function computeBoardsSignature(boards: readonly BoardView[]): string {
+  if (!boards.length) return '0';
+  const parts: string[] = [String(boards.length)];
+  for (const b of boards) {
+    parts.push(
+      `${b.slug}:${b.notesCount}:${b.pinnedCount}:${b.updatedAt}:${b.isFavorite ? 1 : 0}:${getBoardFolderIds(b).join(',')}`,
+    );
+  }
+  return parts.join('|');
+}
+
+function mergeNotePages(
+  freshRecent: readonly BoardNoteView[],
+  existing: readonly BoardNoteView[],
+): BoardNoteView[] {
+  const seen = new Set<string>();
+  const merged: BoardNoteView[] = [];
+  for (const n of freshRecent) {
+    if (!seen.has(n.id)) {
+      seen.add(n.id);
+      merged.push(n);
+    }
+  }
+  for (const n of existing) {
+    if (!seen.has(n.id)) {
+      seen.add(n.id);
+      merged.push(n);
+    }
+  }
+  return merged;
 }
 
 function resolveMediaUrl(
@@ -47,14 +106,7 @@ function resolveMediaUrl(
   boardsApiBase: string,
   mediaApiBase: string,
 ): string | null {
-  if (!rawUrl) return null;
-  if (/^(?:https?:|data:|blob:)/i.test(rawUrl)) return rawUrl;
-  const cleanPath = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
-  if (cleanPath.startsWith('/api/')) {
-    const boardsOrigin = boardsApiBase.replace(/\/api\/?$/i, '').replace(/\/+$/, '');
-    return boardsOrigin ? `${boardsOrigin}${cleanPath}` : cleanPath;
-  }
-  return resolveAssetUrl(cleanPath, mediaApiBase);
+  return resolveBoardAssetUrl(rawUrl, boardsApiBase, mediaApiBase);
 }
 
 export function boardNoteToChatMessage(
@@ -128,16 +180,37 @@ export function boardActorToComposerActor(actor: BoardActor): ChatComposerActor 
   };
 }
 
+function formatNoteTimestamp(iso: string, nowYear: number, nowMonth: number, nowDate: number): string {
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return '';
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  if (d.getFullYear() === nowYear && d.getMonth() === nowMonth && d.getDate() === nowDate) {
+    return `${hh}:${mm}`;
+  }
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mo = String(d.getMonth() + 1).padStart(2, '0');
+  return `${dd}.${mo} ${hh}:${mm}`;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ChatWorkspaceStore implements OnDestroy {
+  private readonly ngZone = inject(NgZone);
   private readonly api = inject(BoardsChatApiService);
   private readonly env = inject(EnvironmentService);
   private readonly identity = inject(IdentityService);
   private readonly mobile = inject(MobileBridgeService);
+  readonly links = inject(QuickLinksService);
   readonly updates = inject(UpdatesDeltaService);
 
   private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private syncInFlight: Promise<void> | null = null;
+  private initialized = false;
+  private boardLoadSeq = 0;
+  private readonly notesCache = new Map<string, CachedBoardNotes>();
+  private readonly unsubSharedLink: () => void;
 
   constructor() {
     this.updates.registerHandlers({
@@ -147,6 +220,11 @@ export class ChatWorkspaceStore implements OnDestroy {
       onOpenBoardRequested: (slug) => {
         void this.openBoardFromUpdate(slug);
       },
+    });
+    this.unsubSharedLink = this.mobile.subscribeSharedLink(() => {
+      if (this.initialized) {
+        void this.checkPendingShare();
+      }
     });
   }
 
@@ -171,7 +249,11 @@ export class ChatWorkspaceStore implements OnDestroy {
   readonly savingBoard = signal(false);
   readonly boardModalOpen = signal(false);
   readonly loadingNotes = signal(false);
+  readonly loadingOlderNotes = signal(false);
+  readonly hasMoreNotes = signal(false);
+  readonly totalNotesCount = signal(0);
   readonly sending = signal(false);
+  readonly savingLink = signal(false);
   readonly savingEditId = signal<string | null>(null);
   readonly deletingNoteId = signal<string | null>(null);
   readonly savingSimpleBoard = signal(false);
@@ -196,6 +278,12 @@ export class ChatWorkspaceStore implements OnDestroy {
     const list = this.boards();
     if (!list.length) return null;
     return list.find((b) => b.slug === slug) ?? list[0];
+  });
+
+  readonly defaultLinksBoard = computed<BoardView | null>(() => {
+    const slug = this.links.defaultBoardSlug();
+    if (!slug) return null;
+    return this.boards().find((b) => b.slug === slug) ?? null;
   });
 
   readonly activeSimpleBoards = computed<SimpleBoardTab[]>(() => {
@@ -265,7 +353,7 @@ export class ChatWorkspaceStore implements OnDestroy {
     const heroesBase = this.env.current().heroesAssetsBase;
     return this.actors().map((actor) => ({
       ...boardActorToComposerActor(actor),
-      avatarUrl: resolveAssetUrl(actor.avatarImageUrl, heroesBase),
+      avatarUrl: resolveHeroThumbUrl(actor.avatarImageUrl, heroesBase),
     }));
   });
 
@@ -281,7 +369,7 @@ export class ChatWorkspaceStore implements OnDestroy {
     const list = picked.length ? picked : all.slice(0, 5);
     return list.map((actor) => ({
       ...actor,
-      avatarImageUrl: resolveAssetUrl(actor.avatarImageUrl, heroesBase),
+      avatarImageUrl: resolveHeroThumbUrl(actor.avatarImageUrl, heroesBase),
     }));
   });
 
@@ -319,93 +407,100 @@ export class ChatWorkspaceStore implements OnDestroy {
       .map((note) => boardNoteToChatMessage(note, actorLookup, heroesBase, mediaBase, boardsBase));
   });
 
-  readonly quickNotes = computed<QuickNoteView[]>(() => {
-    const search = this.messageSearch().trim().toLowerCase();
-    const pinnedOnly = this.pinnedOnly();
-    const tagFilter = this.activeTag();
-    const sbFilter = this.selectedSimpleBoardId();
-    const simpleTabs = this.activeSimpleBoards();
-    const activeTabPinned = sbFilter
-      ? new Set(simpleTabs.find((t) => t.id === sbFilter)?.pinnedNoteIds ?? [])
-      : null;
+  readonly quickNotes = computed<QuickNoteView[]>(() =>
+    perfMeasure('store.quickNotesCompute', () => {
+      const search = this.messageSearch().trim().toLowerCase();
+      const pinnedOnly = this.pinnedOnly();
+      const tagFilter = this.activeTag();
+      const sbFilter = this.selectedSimpleBoardId();
+      const simpleTabs = this.activeSimpleBoards();
+      const activeTabPinned = sbFilter
+        ? new Set(simpleTabs.find((t) => t.id === sbFilter)?.pinnedNoteIds ?? [])
+        : null;
 
-    const noteSimpleBoardsMap = new Map<string, QuickNoteSimpleBoardRef[]>();
-    for (const tab of simpleTabs) {
-      const ref: QuickNoteSimpleBoardRef = { id: tab.id, title: tab.title, icon: tab.icon };
-      for (const noteId of tab.pinnedNoteIds) {
-        const list = noteSimpleBoardsMap.get(noteId) ?? [];
-        list.push(ref);
-        noteSimpleBoardsMap.set(noteId, list);
+      const noteSimpleBoardsMap = new Map<string, QuickNoteSimpleBoardRef[]>();
+      for (const tab of simpleTabs) {
+        const ref: QuickNoteSimpleBoardRef = { id: tab.id, title: tab.title, icon: tab.icon };
+        for (const noteId of tab.pinnedNoteIds) {
+          const list = noteSimpleBoardsMap.get(noteId) ?? [];
+          list.push(ref);
+          noteSimpleBoardsMap.set(noteId, list);
+        }
       }
-    }
 
-    const filtered = this.notes().filter((note) => {
-      if (activeTabPinned && !activeTabPinned.has(note.id)) return false;
-      if (pinnedOnly && !note.isPinned) return false;
-      if (tagFilter && !note.tags.includes(tagFilter)) return false;
-      if (!search) return true;
-      return (
-        note.content.toLowerCase().includes(search) ||
-        note.actorName.toLowerCase().includes(search) ||
-        note.tags.some((t) => t.toLowerCase().includes(search)) ||
-        (note.todoItems ?? []).some((t) => t.title.toLowerCase().includes(search))
-      );
-    });
-
-    const actorLookup = new Map(this.actors().map((a) => [a.id, a]));
-    const heroesBase = this.env.current().heroesAssetsBase;
-    const boardsBase = this.env.boardsApiBase();
-    const mediaBase = this.env.mediaApiBase();
-
-    return [...filtered]
-      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
-      .map((note) => {
-        const matchedActor = note.actorId ? actorLookup.get(note.actorId) : undefined;
-        const avatarIcon = note.actorAvatar || matchedActor?.avatarIcon || null;
-        const avatarImageUrl = resolveAssetUrl(matchedActor?.avatarImageUrl, heroesBase);
-        const media: QuickMediaItem[] = (note.media ?? []).map((m, idx) => ({
-          id: m.id || `${note.id}-m-${idx}`,
-          kind: m.kind,
-          fullUrl: resolveMediaUrl(m.url, boardsBase, mediaBase) ?? m.url,
-          thumbUrl: resolveMediaUrl(m.thumbnailUrl || m.url, boardsBase, mediaBase) ?? m.url,
-          caption: m.caption ?? null,
-          filename: m.filename ?? null,
-        }));
-        const todoItems = (note.todoItems ?? []).map((t) => ({
-          id: t.id,
-          title: t.title,
-          completed: Boolean(t.completed),
-          priority: t.priority,
-        }));
-        return {
-          id: note.id,
-          style: note.style,
-          content: note.content,
-          createdAt: note.createdAt,
-          actorId: note.actorId,
-          actorName: note.actorName,
-          actorAvatar: avatarIcon,
-          actorImageUrl: avatarImageUrl,
-          actorAccent: note.actorAccent || matchedActor?.accentColor || '#7c3aed',
-          meta: note.workstationUser || note.actorTitle || null,
-          badge: note.timelinesNoteId ? 'TimeLines' : null,
-          pinned: Boolean(note.isPinned),
-          editable: note.isEditable !== false,
-          tags: note.tags ?? [],
-          linkUrl: note.linkUrl ?? null,
-          linkTitle: note.linkTitle ?? null,
-          media,
-          rawMedia: note.media ?? [],
-          simpleBoards: noteSimpleBoardsMap.get(note.id) ?? [],
-          todoItems,
-          todoCompletedCount: todoItems.filter((t) => t.completed).length,
-          likesCount: note.likesCount ?? 0,
-          reactionsSummary: note.reactionsSummary ?? [],
-          commentsCount: note.commentsCount ?? 0,
-          commentsPreview: note.commentsPreview ?? [],
-        };
+      const filtered = this.notes().filter((note) => {
+        if (activeTabPinned && !activeTabPinned.has(note.id)) return false;
+        if (pinnedOnly && !note.isPinned) return false;
+        if (tagFilter && !note.tags.includes(tagFilter)) return false;
+        if (!search) return true;
+        return (
+          note.content.toLowerCase().includes(search) ||
+          note.actorName.toLowerCase().includes(search) ||
+          note.tags.some((t) => t.toLowerCase().includes(search)) ||
+          (note.todoItems ?? []).some((t) => t.title.toLowerCase().includes(search))
+        );
       });
-  });
+
+      const actorLookup = new Map(this.actors().map((a) => [a.id, a]));
+      const heroesBase = this.env.current().heroesAssetsBase;
+      const boardsBase = this.env.boardsApiBase();
+      const mediaBase = this.env.mediaApiBase();
+      const now = new Date();
+      const nowYear = now.getFullYear();
+      const nowMonth = now.getMonth();
+      const nowDate = now.getDate();
+
+      return [...filtered]
+        .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+        .map((note) => {
+          const matchedActor = note.actorId ? actorLookup.get(note.actorId) : undefined;
+          const avatarIcon = note.actorAvatar || matchedActor?.avatarIcon || null;
+          const avatarImageUrl = resolveHeroThumbUrl(matchedActor?.avatarImageUrl, heroesBase);
+          const media: QuickMediaItem[] = (note.media ?? []).map((m, idx) => ({
+            id: m.id || `${note.id}-m-${idx}`,
+            kind: m.kind,
+            fullUrl: resolveMediaUrl(m.url, boardsBase, mediaBase) ?? m.url,
+            thumbUrl: resolveMediaUrl(m.thumbnailUrl || m.url, boardsBase, mediaBase) ?? m.url,
+            caption: m.caption ?? null,
+            filename: m.filename ?? null,
+          }));
+          const todoItems = (note.todoItems ?? []).map((t) => ({
+            id: t.id,
+            title: t.title,
+            completed: Boolean(t.completed),
+            priority: t.priority,
+          }));
+          return {
+            id: note.id,
+            style: note.style,
+            content: note.content,
+            createdAt: note.createdAt,
+            formattedTime: formatNoteTimestamp(note.createdAt, nowYear, nowMonth, nowDate),
+            actorId: note.actorId,
+            actorName: note.actorName,
+            actorAvatar: avatarIcon,
+            actorImageUrl: avatarImageUrl,
+            actorAccent: note.actorAccent || matchedActor?.accentColor || '#7c3aed',
+            meta: note.workstationUser || note.actorTitle || null,
+            badge: note.timelinesNoteId ? 'TimeLines' : null,
+            pinned: Boolean(note.isPinned),
+            editable: note.isEditable !== false,
+            tags: note.tags ?? [],
+            linkUrl: note.linkUrl ?? null,
+            linkTitle: note.linkTitle ?? null,
+            media,
+            rawMedia: note.media ?? [],
+            simpleBoards: noteSimpleBoardsMap.get(note.id) ?? [],
+            todoItems,
+            todoCompletedCount: todoItems.filter((t) => t.completed).length,
+            likesCount: note.likesCount ?? 0,
+            reactionsSummary: note.reactionsSummary ?? [],
+            commentsCount: note.commentsCount ?? 0,
+            commentsPreview: note.commentsPreview ?? [],
+          };
+        });
+    }),
+  );
 
   readonly pinnedCount = computed(() => this.notes().filter((n) => n.isPinned).length);
   readonly activeBoardNewNoteIds = computed<ReadonlySet<string>>(() =>
@@ -413,15 +508,18 @@ export class ChatWorkspaceStore implements OnDestroy {
   );
 
   async init(): Promise<void> {
-    await Promise.all([this.loadFolders(), this.loadActors()]);
+    await Promise.all([this.links.syncFromNativeStorage(), this.loadFolders(), this.loadActors()]);
     await this.syncRemoteUpdates('init');
+    this.initialized = true;
     this.startPolling();
+    void this.checkPendingShare();
     setTimeout(() => {
       void this.updates.ensureInitialNativePermissionPrompt();
     }, 1_200);
   }
 
   async reloadAll(): Promise<void> {
+    this.notesCache.clear();
     await Promise.all([this.loadFolders(), this.loadActors()]);
     await this.syncRemoteUpdates('manual');
   }
@@ -437,6 +535,9 @@ export class ChatWorkspaceStore implements OnDestroy {
     const isBlockingLoad = reason === 'init' && !this.boards().length;
     if (isBlockingLoad) {
       this.loadingBoards.set(true);
+      if (!this.notes().length) {
+        this.loadingNotes.set(true);
+      }
     }
     if (reason === 'manual' || reason === 'init') {
       this.error.set(null);
@@ -454,7 +555,9 @@ export class ChatWorkspaceStore implements OnDestroy {
           if (Boolean(a.isFavorite) !== Boolean(b.isFavorite)) return a.isFavorite ? -1 : 1;
           return b.notesCount - a.notesCount;
         });
-        this.boards.set(sorted);
+        if (computeBoardsSignature(sorted) !== computeBoardsSignature(this.boards())) {
+          this.boards.set(sorted);
+        }
 
         let targetSlug = this.activeSlug();
         const targetExists = targetSlug && sorted.some((b) => b.slug === targetSlug);
@@ -472,13 +575,39 @@ export class ChatWorkspaceStore implements OnDestroy {
         await Promise.all(
           toInspect.map(async (board) => {
             try {
-              const fetched =
-                board.slug === targetSlug
-                  ? await this.api.listNotes(board.slug, 150)
-                  : await this.api.listRecentNotes(board.slug, 40);
-              notesBySlug.set(board.slug, fetched);
-              if (board.slug === targetSlug && this.activeSlug() === targetSlug) {
-                this.notes.set(fetched);
+              if (board.slug === targetSlug) {
+                const isSameActive = this.activeSlug() === targetSlug;
+                const currentNotes = isSameActive ? this.notes() : [];
+                const pageLimit = Math.max(
+                  INITIAL_NOTES_PAGE_SIZE,
+                  Math.min(500, currentNotes.length || INITIAL_NOTES_PAGE_SIZE),
+                );
+                const page = await this.api.listNotesPage(board.slug, pageLimit, 0, 'recent');
+                const merged =
+                  isSameActive && currentNotes.length > page.notes.length
+                    ? mergeNotePages(page.notes, currentNotes)
+                    : page.notes;
+                const total = Math.max(page.total, merged.length);
+                const hasMore = merged.length < total;
+                notesBySlug.set(board.slug, page.notes);
+                this.notesCache.set(board.slug, {
+                  notes: merged,
+                  total,
+                  hasMore,
+                  fetchedAt: Date.now(),
+                });
+                if (this.activeSlug() === targetSlug) {
+                  if (computeNotesSignature(merged) !== computeNotesSignature(currentNotes)) {
+                    this.notes.set(merged);
+                  } else {
+                    perfCount('store.pollSkipped');
+                  }
+                  this.totalNotesCount.set(total);
+                  this.hasMoreNotes.set(hasMore);
+                }
+              } else {
+                const fetched = await this.api.listRecentNotes(board.slug, 40);
+                notesBySlug.set(board.slug, fetched);
               }
             } catch {
               // skip failed board inspection without failing whole sync
@@ -511,6 +640,7 @@ export class ChatWorkspaceStore implements OnDestroy {
       } finally {
         if (isBlockingLoad) {
           this.loadingBoards.set(false);
+          this.loadingNotes.set(false);
         }
       }
     })();
@@ -618,6 +748,7 @@ export class ChatWorkspaceStore implements OnDestroy {
     }
     if (this.activeBoard()) {
       this.boardModalOpen.set(true);
+      perfMarkAction('modal.open', `boardInfo:${this.activeBoard()?.slug ?? ''}`);
       void this.mobile.tapHaptic('light');
     }
   }
@@ -643,6 +774,7 @@ export class ChatWorkspaceStore implements OnDestroy {
   selectFolder(folderId: BoardFolderFilter): void {
     this.selectedFolderId.set(folderId);
     this.writeStorage(LAST_FOLDER_KEY, folderId);
+    perfMarkAction('ui.folderSelect', String(folderId));
     void this.mobile.tapHaptic('light');
   }
 
@@ -744,6 +876,7 @@ export class ChatWorkspaceStore implements OnDestroy {
   openFoldersManager(folderId: string | null = null): void {
     this.folderModalId.set(folderId);
     this.foldersManagerState.set({ open: true, folderId });
+    perfMarkAction('modal.open', `foldersManager:${folderId ?? 'all'}`);
     void this.mobile.tapHaptic('light');
   }
 
@@ -895,19 +1028,50 @@ export class ChatWorkspaceStore implements OnDestroy {
   }
 
   async selectBoard(slug: string): Promise<void> {
+    const t0 = isQuickPerfEnabled() ? performance.now() : 0;
     const prevSlug = this.activeSlug();
     const changed = prevSlug !== slug;
     if (changed && prevSlug) {
       this.updates.markBoardSeen(prevSlug);
     }
+    const seq = ++this.boardLoadSeq;
     this.activeSlug.set(slug);
     this.activeTag.set(null);
+    this.writeStorage(LAST_BOARD_KEY, slug);
+
+    const cached = this.notesCache.get(slug);
     if (changed) {
       this.selectedSimpleBoardId.set(null);
-      this.notes.set([]);
+      if (cached) {
+        this.notes.set(cached.notes);
+        this.totalNotesCount.set(cached.total);
+        this.hasMoreNotes.set(cached.hasMore);
+        this.loadingNotes.set(false);
+      } else {
+        this.notes.set([]);
+        this.totalNotesCount.set(0);
+        this.hasMoreNotes.set(false);
+        this.loadingNotes.set(true);
+      }
     }
-    this.writeStorage(LAST_BOARD_KEY, slug);
-    await Promise.all([this.refreshBoardMeta(slug), this.loadNotes(slug)]);
+
+    const isFresh = cached && Date.now() - cached.fetchedAt < NOTES_STALE_MS;
+    if (isFresh) {
+      this.updates.recordBoardNotesSeen(slug, cached.notes, this.activeBoard());
+      void this.refreshBoardMeta(slug);
+      if (isQuickPerfEnabled()) {
+        perfRecordDuration('store.selectBoard', performance.now() - t0, 0, `${slug} (cache)`);
+      }
+      return;
+    }
+
+    await Promise.all([this.refreshBoardMeta(slug), this.loadNotes(slug, Boolean(cached), seq)]);
+    if (this.activeSlug() === slug && this.notes().length > 0) {
+      this.updates.recordBoardNotesSeen(slug, this.notes(), this.activeBoard());
+    }
+    if (isQuickPerfEnabled()) {
+      perfRecordDuration('store.selectBoard', performance.now() - t0, 0, slug);
+    }
   }
 
   async refreshBoardMeta(slug: string): Promise<void> {
@@ -1075,25 +1239,99 @@ export class ChatWorkspaceStore implements OnDestroy {
     }
   }
 
-  async loadNotes(slug: string, silent = false): Promise<void> {
+  async loadNotes(slug: string, silent = false, seq = ++this.boardLoadSeq): Promise<void> {
     if (!silent) this.loadingNotes.set(true);
     try {
-      const list = await this.api.listNotes(slug, 150);
-      if (this.activeSlug() === slug) {
-        this.notes.set(list);
+      const page = await this.api.listNotesPage(slug, INITIAL_NOTES_PAGE_SIZE, 0, 'recent');
+      if (seq !== this.boardLoadSeq || this.activeSlug() !== slug) {
+        return;
       }
+      const existing = this.notes();
+      const merged = existing.length > page.notes.length ? mergeNotePages(page.notes, existing) : page.notes;
+      const total = Math.max(page.total, merged.length);
+      const hasMore = merged.length < total;
+      if (computeNotesSignature(merged) !== computeNotesSignature(existing)) {
+        this.notes.set(merged);
+      }
+      this.totalNotesCount.set(total);
+      this.hasMoreNotes.set(hasMore);
+      this.notesCache.set(slug, {
+        notes: merged,
+        total,
+        hasMore,
+        fetchedAt: Date.now(),
+      });
     } catch (err) {
-      if (!silent) {
+      if (!silent && seq === this.boardLoadSeq) {
         this.error.set(err instanceof Error ? err.message : String(err));
       }
     } finally {
-      if (!silent) this.loadingNotes.set(false);
+      if (!silent && seq === this.boardLoadSeq) this.loadingNotes.set(false);
+    }
+  }
+
+  async loadOlderNotes(batchSize = OLDER_NOTES_PAGE_SIZE): Promise<number> {
+    const slug = this.activeSlug();
+    if (!slug || this.loadingOlderNotes() || !this.hasMoreNotes()) return 0;
+    const seq = this.boardLoadSeq;
+    const offset = this.notes().length;
+    this.loadingOlderNotes.set(true);
+    try {
+      const page = await this.api.listNotesPage(slug, batchSize, offset, 'recent');
+      if (seq !== this.boardLoadSeq || this.activeSlug() !== slug) return 0;
+      const current = this.notes();
+      const merged = mergeNotePages(current, page.notes);
+      const addedCount = merged.length - current.length;
+      const total = Math.max(page.total, merged.length);
+      const hasMore = page.notes.length > 0 && merged.length < total && page.hasMore;
+      this.notes.set(merged);
+      this.totalNotesCount.set(total);
+      this.hasMoreNotes.set(hasMore);
+      this.notesCache.set(slug, {
+        notes: merged,
+        total,
+        hasMore,
+        fetchedAt: Date.now(),
+      });
+      return addedCount;
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+      return 0;
+    } finally {
+      this.loadingOlderNotes.set(false);
+    }
+  }
+
+  async loadAllNotes(): Promise<void> {
+    const slug = this.activeSlug();
+    if (!slug || this.loadingOlderNotes() || !this.hasMoreNotes()) return;
+    const seq = this.boardLoadSeq;
+    this.loadingOlderNotes.set(true);
+    try {
+      const page = await this.api.listNotesPage(slug, 500, 0, 'recent');
+      if (seq !== this.boardLoadSeq || this.activeSlug() !== slug) return;
+      const merged = mergeNotePages(page.notes, this.notes());
+      const total = Math.max(page.total, merged.length);
+      this.notes.set(merged);
+      this.totalNotesCount.set(total);
+      this.hasMoreNotes.set(merged.length < total);
+      this.notesCache.set(slug, {
+        notes: merged,
+        total,
+        hasMore: merged.length < total,
+        fetchedAt: Date.now(),
+      });
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.loadingOlderNotes.set(false);
     }
   }
 
   setSelectedActor(actorId: string | null): void {
     this.selectedActorId.set(actorId);
     if (actorId) this.writeStorage(LAST_ACTOR_KEY, actorId);
+    perfMarkAction('ui.actorSelect', actorId ?? 'none');
   }
 
   requestAvatarCrop(file: File): Promise<File | null> {
@@ -1162,11 +1400,13 @@ export class ChatWorkspaceStore implements OnDestroy {
     this.selectedQuickTags.update((prev) =>
       prev.includes(clean) ? prev.filter((t) => t !== clean) : [...prev, clean],
     );
+    perfMarkAction('ui.quickTagToggle', clean);
     void this.mobile.tapHaptic('light');
   }
 
   toggleTodoMode(): void {
     this.todoMode.update((v) => !v);
+    perfMarkAction('ui.todoModeToggle', this.todoMode() ? 'on' : 'off');
     void this.mobile.tapHaptic('light');
   }
 
@@ -1206,6 +1446,8 @@ export class ChatWorkspaceStore implements OnDestroy {
       }));
     }
 
+    const detectedUrl = extractFirstUrl(rawText);
+
     this.sending.set(true);
     this.error.set(null);
     try {
@@ -1215,6 +1457,8 @@ export class ChatWorkspaceStore implements OnDestroy {
         tags: Array.from(mergedTags),
         media: attached.length ? attached : undefined,
         todoItems,
+        linkUrl: detectedUrl?.url ?? undefined,
+        linkTitle: detectedUrl ? formatUrlLabel(detectedUrl.url) : undefined,
         actorId: actor?.id ?? 'actor-ginny',
         actorName: actor?.name ?? 'Джинни',
         actorAvatar: actor?.avatarIcon ?? 'ginny',
@@ -1228,6 +1472,7 @@ export class ChatWorkspaceStore implements OnDestroy {
       this.pendingMedia.set([]);
       this.selectedQuickTags.set([]);
       this.notes.update((prev) => [created, ...prev]);
+      this.syncActiveNotesCache(board.slug, 1);
       this.boards.update((prev) =>
         prev.map((b) => (b.slug === board.slug ? { ...b, notesCount: b.notesCount + 1 } : b)),
       );
@@ -1268,7 +1513,7 @@ export class ChatWorkspaceStore implements OnDestroy {
         tags: payload.tags,
         media: payload.media,
       });
-      this.notes.update((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+      this.applyUpdatedNote(updated);
       void this.mobile.tapHaptic('light');
       this.showToast('✏️ Сообщение обновлено');
       return true;
@@ -1289,6 +1534,7 @@ export class ChatWorkspaceStore implements OnDestroy {
     try {
       const res = await this.api.deleteNote(noteId);
       this.notes.update((prev) => prev.filter((n) => n.id !== noteId));
+      this.syncActiveNotesCache(board?.slug ?? null, -1);
       this.updates.recordLocalNoteDeleted(board ? board.slug : '', noteId, Math.max(0, (board?.notesCount ?? 1) - 1));
       if (board) {
         this.boards.update((prev) =>
@@ -1364,7 +1610,7 @@ export class ChatWorkspaceStore implements OnDestroy {
 
     try {
       const updated = await this.api.updateNote(noteId, { todoItems: nextItems });
-      this.notes.update((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+      this.applyUpdatedNote(updated);
     } catch (err) {
       this.notes.update((prev) => prev.map((n) => (n.id === noteId ? current : n)));
       this.error.set(err instanceof Error ? err.message : String(err));
@@ -1374,7 +1620,7 @@ export class ChatWorkspaceStore implements OnDestroy {
   async togglePinById(noteId: string, currentlyPinned: boolean): Promise<void> {
     try {
       const updated = await this.api.pinNote(noteId, !currentlyPinned);
-      this.notes.update((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+      this.applyUpdatedNote(updated);
       void this.mobile.tapHaptic('light');
       this.showToast(updated.isPinned ? 'Сообщение закреплено 📌' : 'Сообщение откреплено');
     } catch (err) {
@@ -1385,7 +1631,7 @@ export class ChatWorkspaceStore implements OnDestroy {
   async togglePin(message: ChatMessage): Promise<void> {
     try {
       const updated = await this.api.pinNote(message.id, !message.pinned);
-      this.notes.update((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+      this.applyUpdatedNote(updated);
       void this.mobile.tapHaptic('light');
       this.showToast(updated.isPinned ? 'Сообщение закреплено 📌' : 'Сообщение откреплено');
     } catch (err) {
@@ -1412,10 +1658,12 @@ export class ChatWorkspaceStore implements OnDestroy {
 
   toggleTagFilter(tag: string): void {
     this.activeTag.update((curr) => (curr === tag ? null : tag));
+    perfMarkAction('ui.tagFilter', tag);
   }
 
   applyUpdatedNote(updated: BoardNoteView): void {
     this.notes.update((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+    this.syncActiveNotesCache(this.activeSlug(), 0);
   }
 
   notifyToast(msg: string): void {
@@ -1426,11 +1674,13 @@ export class ChatWorkspaceStore implements OnDestroy {
     this.error.set(msg);
   }
 
-  openLightbox(url: string, caption?: string | null): void {
+  openLightbox(url: string, caption?: string | null, thumbUrl?: string | null): void {
     this.lightboxImage.set({
       url,
       caption: caption?.trim() || 'Изображение',
+      thumbUrl: thumbUrl ?? null,
     });
+    perfMarkAction('lightbox.open', caption?.trim() || url);
     void this.mobile.tapHaptic('light');
   }
 
@@ -1438,25 +1688,243 @@ export class ChatWorkspaceStore implements OnDestroy {
     this.lightboxImage.set(null);
   }
 
+  async checkPendingShare(): Promise<void> {
+    const payload = await this.mobile.consumePendingShare();
+    if (!payload) return;
+    await this.handleIncomingShare(payload);
+  }
+
+  async handleIncomingShare(payload: NativeSharePayload): Promise<void> {
+    const extracted = extractLinkFromShare(payload.text, payload.subject);
+    const defaultBoard = this.defaultLinksBoard();
+    const fallbackSlug = defaultBoard?.slug ?? this.activeBoard()?.slug ?? this.boards()[0]?.slug ?? null;
+
+    if (defaultBoard && this.links.instantSave() && extracted.url) {
+      const saved = await this.saveQuickLink({
+        url: extracted.url,
+        title: extracted.title,
+        comment: extracted.comment,
+        tags: ['link'],
+        boardSlug: defaultBoard.slug,
+        setAsDefault: false,
+      });
+      if (saved) {
+        return;
+      }
+    }
+
+    this.links.openSaveModal(
+      {
+        url: extracted.url ?? '',
+        title: extracted.title,
+        comment: extracted.comment,
+        tags: ['link'],
+        boardSlug: fallbackSlug,
+        fromShare: true,
+      },
+      fallbackSlug,
+    );
+  }
+
+  openQuickSaveLinkModal(prefillUrl = '', prefillBoardSlug?: string | null): void {
+    perfMarkAction('modal.open', 'quickSaveLink');
+    const defaultBoard = this.defaultLinksBoard();
+    const targetSlug =
+      prefillBoardSlug ?? defaultBoard?.slug ?? this.activeBoard()?.slug ?? this.boards()[0]?.slug ?? null;
+    const extracted = prefillUrl ? extractLinkFromShare(prefillUrl) : { url: '', title: '', comment: '' };
+    this.links.openSaveModal(
+      {
+        url: extracted.url ?? prefillUrl,
+        title: extracted.title,
+        comment: extracted.comment,
+        tags: [],
+        boardSlug: targetSlug,
+        fromShare: false,
+      },
+      targetSlug,
+    );
+  }
+
+  async createDefaultLinksBoard(): Promise<BoardView | null> {
+    const existing = this.boards().find(
+      (b) =>
+        b.slug === 'links' ||
+        b.slug === 'saved-links' ||
+        b.title.trim().toLowerCase() === 'ссылки',
+    );
+    if (existing) {
+      this.links.setDefaultBoardSlug(existing.slug);
+      this.showToast(`🔗 «${existing.title}» выбрана основной для ссылок`);
+      void this.mobile.notifyHaptic('success');
+      return existing;
+    }
+
+    const created = await this.createBoard({
+      title: 'Ссылки',
+      description: 'Быстрое сохранение ссылок из браузера и приложений',
+      boardMode: 'SIMPLE',
+      privacy: 'PRIVATE',
+      allowAgents: true,
+      style: {
+        icon: '🔗',
+        accent: '#3b82f6',
+      },
+    });
+    if (created) {
+      this.links.setDefaultBoardSlug(created.slug);
+      this.showToast(`🔗 Доска «${created.title}» создана и выбрана основной для ссылок`);
+    }
+    return created;
+  }
+
+  async saveQuickLink(payload: {
+    url: string;
+    title?: string;
+    comment?: string;
+    tags?: string[];
+    boardSlug: string;
+    setAsDefault?: boolean;
+    instantSave?: boolean;
+  }): Promise<BoardNoteView | null> {
+    if (this.savingLink()) return null;
+
+    const rawUrl = (payload.url || '').trim();
+    const hasValidUrl = rawUrl.length > 0;
+    const normalizedUrl = hasValidUrl
+      ? /^https?:\/\//i.test(rawUrl)
+        ? rawUrl
+        : `https://${rawUrl}`
+      : '';
+
+    const cleanTitle = (payload.title || '').trim();
+    const cleanComment = (payload.comment || '').trim();
+
+    if (!normalizedUrl && !cleanTitle && !cleanComment) {
+      this.error.set('Укажите ссылку или текст заметки');
+      return null;
+    }
+
+    const targetBoard = this.boards().find((b) => b.slug === payload.boardSlug);
+    if (!targetBoard) {
+      this.error.set('Выберите доску для сохранения ссылки');
+      return null;
+    }
+
+    const actor =
+      this.actors().find((a) => a.id === this.selectedActorId()) ?? this.actors()[0] ?? null;
+
+    const mergedTags = new Set<string>();
+    for (const t of payload.tags ?? []) {
+      const clean = t.trim().replace(/^#+/, '').toLowerCase();
+      if (clean) mergedTags.add(clean);
+    }
+
+    const contentParts: string[] = [];
+    if (cleanTitle) contentParts.push(cleanTitle);
+    if (cleanComment && cleanComment !== cleanTitle) contentParts.push(cleanComment);
+    if (normalizedUrl && !contentParts.some((p) => p.includes(normalizedUrl))) {
+      contentParts.push(normalizedUrl);
+    }
+    const content = contentParts.join('\n').trim() || normalizedUrl;
+    const linkTitle = cleanTitle || (normalizedUrl ? formatUrlLabel(normalizedUrl) : undefined);
+
+    this.savingLink.set(true);
+    this.error.set(null);
+    try {
+      const created = await this.api.createNote(targetBoard.slug, {
+        content,
+        title: cleanTitle || undefined,
+        style: 'MESSAGE',
+        linkUrl: normalizedUrl || undefined,
+        linkTitle: linkTitle || undefined,
+        tags: Array.from(mergedTags),
+        actorId: actor?.id ?? 'actor-ginny',
+        actorName: actor?.name ?? 'Джинни',
+        actorAvatar: actor?.avatarIcon ?? 'ginny',
+        actorAccent: actor?.accentColor ?? '#7c3aed',
+        actorTitle: actor?.title ?? undefined,
+        workstationUser: this.identity.workstation(),
+        x: Math.round(200 + Math.random() * 680),
+        y: Math.round(200 + Math.random() * 420),
+      });
+
+      if (payload.setAsDefault) {
+        this.links.setDefaultBoardSlug(targetBoard.slug);
+      }
+      if (typeof payload.instantSave === 'boolean') {
+        this.links.setInstantSave(payload.instantSave);
+      }
+
+      if (this.activeSlug() === targetBoard.slug) {
+        this.notes.update((prev) => [created, ...prev]);
+        this.syncActiveNotesCache(targetBoard.slug, 1);
+      } else {
+        this.notesCache.delete(targetBoard.slug);
+      }
+      this.boards.update((prev) =>
+        prev.map((b) => (b.slug === targetBoard.slug ? { ...b, notesCount: b.notesCount + 1 } : b)),
+      );
+      this.updates.recordLocalNoteCreated(targetBoard.slug, created, targetBoard.notesCount + 1);
+      if (this.activeSlug() === targetBoard.slug) {
+        this.updates.markBoardSeen(targetBoard.slug);
+      }
+
+      void this.mobile.notifyHaptic('success');
+      this.links.showSavedBoardAction(targetBoard.slug, targetBoard.title);
+      this.showToast(`🔗 Ссылка сохранена в «${targetBoard.title}»`, 4_500);
+      return created;
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+      void this.mobile.notifyHaptic('error');
+      return null;
+    } finally {
+      this.savingLink.set(false);
+    }
+  }
+
   ngOnDestroy(): void {
+    this.unsubSharedLink();
     if (this.pollTimer) clearInterval(this.pollTimer);
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+  }
+
+  private syncActiveNotesCache(slug: string | null, totalDelta = 0): void {
+    if (!slug || this.activeSlug() !== slug) return;
+    const notes = this.notes();
+    const prevTotal = this.totalNotesCount();
+    const nextTotal = Math.max(notes.length, Math.max(0, prevTotal + totalDelta));
+    this.totalNotesCount.set(nextTotal);
+    const hasMore = notes.length < nextTotal && this.hasMoreNotes();
+    this.hasMoreNotes.set(hasMore);
+    this.notesCache.set(slug, {
+      notes,
+      total: nextTotal,
+      hasMore,
+      fetchedAt: Date.now(),
+    });
   }
 
   private startPolling(): void {
     if (this.pollTimer) clearInterval(this.pollTimer);
-    this.pollTimer = setInterval(() => {
-      if (!this.updates.isAppActive() || this.sending() || this.syncInFlight) {
-        return;
-      }
-      void this.syncRemoteUpdates('poll');
-    }, 15_000);
+    this.ngZone.runOutsideAngular(() => {
+      this.pollTimer = setInterval(() => {
+        if (!this.updates.isAppActive() || this.sending() || this.syncInFlight) {
+          return;
+        }
+        this.ngZone.run(() => {
+          void this.syncRemoteUpdates('poll');
+        });
+      }, 15_000);
+    });
   }
 
-  private showToast(msg: string): void {
+  private showToast(msg: string, durationMs = 2600): void {
     this.toast.set(msg);
-    setTimeout(() => {
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
+      this.toastTimer = null;
       if (this.toast() === msg) this.toast.set(null);
-    }, 2600);
+    }, durationMs);
   }
 
   private readStorage(key: string): string | null {

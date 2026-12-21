@@ -9,8 +9,10 @@ import {
   normalizeReactionEmoji,
 } from '@lemon/boards-sdk';
 import { ActorAvatarComponent, CloudSelectOption, CloudThemedSelectComponent } from '@lemon/universe-ui';
+import { resolveHeroThumbUrl } from '../../core/board-logo.utils';
 import { QuickNoteView } from '../../core/chat-types';
 import { EnvironmentService } from '../../core/environment.service';
+import { stripMarkdownForPreview } from '../../core/quick-markdown.pipe';
 
 export interface QuickCadenceMeta {
   id: NoteLikeCadence;
@@ -69,8 +71,8 @@ export class NoteLikesModalComponent {
   );
 
   readonly notePreview = computed(() => {
-    const raw = (this.note().content || 'Сообщение').replace(/\s+/g, ' ').trim();
-    return raw.length > 96 ? `${raw.slice(0, 95)}…` : raw;
+    const raw = stripMarkdownForPreview(this.note().content || 'Сообщение');
+    return raw.length > 96 ? `${raw.slice(0, 95)}…` : raw || 'Сообщение';
   });
 
   readonly activeCadence = computed(() => {
@@ -134,11 +136,7 @@ export class NoteLikesModalComponent {
   }
 
   resolveAvatarUrl(rawUrl?: string | null): string | null {
-    if (!rawUrl) return null;
-    if (/^(?:https?:|data:|blob:)/i.test(rawUrl)) return rawUrl;
-    const base = this.env.current().heroesAssetsBase.replace(/\/+$/, '');
-    const p = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
-    return base ? `${base}${p}` : p;
+    return resolveHeroThumbUrl(rawUrl, this.env.current().heroesAssetsBase);
   }
 
   submitLike(): void {

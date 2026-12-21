@@ -2,7 +2,7 @@
 @let st = stats();
 
 <div
-  class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-5"
+  class="fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-3 sm:p-5"
   role="dialog"
   aria-modal="true"
   aria-label="Информация и настройки доски"
@@ -397,7 +397,7 @@
                 type="button"
                 class="quick-media-thumb group relative aspect-square overflow-hidden rounded-xl"
                 [title]="photo.caption"
-                (click)="openPhoto.emit({ url: photo.fullUrl, caption: photo.caption })"
+                (click)="openPhoto.emit({ url: photo.fullUrl, caption: photo.caption, thumbUrl: photo.thumbUrl })"
               >
                 <img
                   [src]="photo.thumbUrl"

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, HostListener, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, NgZone, OnDestroy, computed, inject, input, output, signal } from '@angular/core';
 import {
   BOARD_FOLDER_COLOR_PRESETS,
   BOARD_FOLDER_ICON_PRESETS,
@@ -25,8 +25,23 @@ import { BoardFolderFilter, BoardDeltaEntry, ServerEnvKey, ServerEnvOption } fro
 import { ChatWorkspaceStore, getBoardFolderIds } from '../../core/chat-workspace.store';
 import { EnvironmentService } from '../../core/environment.service';
 import { QuestWorkspaceStore } from '../../core/quest-workspace.store';
+import { QuickLinksService } from '../../core/quick-links.service';
+import { perfMarkAction } from '../../core/quick-perf-monitor.service';
 import { FolderLayoutMode } from '../../core/theme-mode.service';
 import { UpdatesDeltaService } from '../../core/updates-delta.service';
+
+export interface BoardRowVm {
+  board: BoardView;
+  accent: string;
+  logoSrc: string | null;
+  icon: string;
+  modeLabel: string;
+  isQuests: boolean;
+  activity: 'live' | 'recent' | 'idle';
+  relTime: string;
+  folders: BoardFolderRef[];
+  membersTooltip: string;
+}
 
 @Component({
   selector: 'app-board-sidebar',
@@ -34,12 +49,32 @@ import { UpdatesDeltaService } from '../../core/updates-delta.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './board-sidebar.component.html',
 })
-export class BoardSidebarComponent {
+export class BoardSidebarComponent implements OnDestroy {
+  private readonly ngZone = inject(NgZone);
   private readonly env = inject(EnvironmentService);
   private readonly api = inject(BoardsChatApiService);
   private readonly store = inject(ChatWorkspaceStore);
   readonly updates = inject(UpdatesDeltaService);
   readonly questsStore = inject(QuestWorkspaceStore);
+  readonly links = inject(QuickLinksService);
+
+  private readonly nowTick = signal(Date.now());
+  private timeTickTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor() {
+    this.ngZone.runOutsideAngular(() => {
+      this.timeTickTimer = setInterval(() => {
+        this.ngZone.run(() => this.nowTick.set(Date.now()));
+      }, 60_000);
+    });
+  }
+
+  ngOnDestroy(): void {
+    if (this.timeTickTimer) {
+      clearInterval(this.timeTickTimer);
+      this.timeTickTimer = null;
+    }
+  }
 
   readonly boards = input<BoardView[]>([]);
   readonly totalBoardsCount = input(0);
@@ -88,6 +123,7 @@ export class BoardSidebarComponent {
   readonly openBoardInfo = output<string>();
   readonly openFolderModal = output<string>();
   readonly openFoldersManager = output<void>();
+  readonly openQuickSaveLink = output<void>();
 
   readonly folderIconPresets = BOARD_FOLDER_ICON_PRESETS;
   readonly folderColorPresets = BOARD_FOLDER_COLOR_PRESETS;
@@ -126,6 +162,24 @@ export class BoardSidebarComponent {
     return this.folders().find((f) => f.id === id) ?? null;
   });
 
+  readonly boardRows = computed<BoardRowVm[]>(() => {
+    const now = this.nowTick();
+    const boardsApiBase = this.env.boardsApiBase();
+    const mediaApiBase = this.env.mediaApiBase();
+    return this.boards().map((board) => ({
+      board,
+      accent: resolveBoardAccent(board),
+      logoSrc: resolveBoardLogoUrl(board, boardsApiBase, mediaApiBase),
+      icon: resolveBoardLogoIcon(board),
+      modeLabel: resolveBoardModeLabel(board),
+      isQuests: isQuestsCapableBoard(board),
+      activity: this.computeBoardActivityState(board.updatedAt, now),
+      relTime: this.computeBoardRelativeTime(board.updatedAt, now),
+      folders: this.boardFolders(board),
+      membersTooltip: this.boardMembersTooltip(board),
+    }));
+  });
+
   @HostListener('document:click')
   onDocumentClick(): void {
     if (this.menuOpen()) {
@@ -133,9 +187,26 @@ export class BoardSidebarComponent {
     }
   }
 
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.menuOpen()) {
+      this.menuOpen.set(false);
+    }
+    if (this.assigningBoardSlug()) {
+      this.assigningBoardSlug.set(null);
+    }
+    if (this.boardCreatorOpen()) {
+      this.boardCreatorOpen.set(false);
+    }
+    if (this.folderEditorOpen()) {
+      this.closeFolderEditor();
+    }
+  }
+
   toggleMenu(event: Event): void {
     event.stopPropagation();
     this.menuOpen.update((v) => !v);
+    if (this.menuOpen()) perfMarkAction('ui.sidebarMenu');
   }
 
   closeMenu(): void {
@@ -196,11 +267,11 @@ export class BoardSidebarComponent {
     return this.updates.getBoardDelta(slug);
   }
 
-  boardRelativeTime(iso: string | null | undefined): string {
+  private computeBoardRelativeTime(iso: string | null | undefined, now: number): string {
     if (!iso) return '';
     const ts = Date.parse(iso);
     if (Number.isNaN(ts)) return '';
-    const diffMs = Math.max(0, Date.now() - ts);
+    const diffMs = Math.max(0, now - ts);
     const min = Math.floor(diffMs / 60_000);
     if (min < 1) return 'сейчас';
     if (min < 60) return `${min}м`;
@@ -213,11 +284,14 @@ export class BoardSidebarComponent {
     return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
   }
 
-  boardActivityState(iso: string | null | undefined): 'live' | 'recent' | 'idle' {
+  private computeBoardActivityState(
+    iso: string | null | undefined,
+    now: number,
+  ): 'live' | 'recent' | 'idle' {
     if (!iso) return 'idle';
     const ts = Date.parse(iso);
     if (Number.isNaN(ts)) return 'idle';
-    const diffHours = (Date.now() - ts) / 3_600_000;
+    const diffHours = (now - ts) / 3_600_000;
     if (diffHours <= 2) return 'live';
     if (diffHours <= 24) return 'recent';
     return 'idle';

@@ -1,5 +1,22 @@
 import { BoardView } from '@lemon/boards-sdk';
 
+export function resolveHeroThumbUrl(
+  rawUrl: string | null | undefined,
+  base: string,
+): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (/^(?:data:|blob:)/i.test(trimmed)) return trimmed;
+  const thumbPath = trimmed
+    .replace(/(\/api\/media\/[^/?#]+\/file\/)(?:full|original|auto)([?#].*)?$/i, '$1thumb$2')
+    .replace(/(\/api\/media\/[^/?#]+\/file)([?#].*)?$/i, '$1/thumb$2');
+  if (/^https?:\/\//i.test(thumbPath)) return thumbPath;
+  const cleanBase = base.replace(/\/+$/, '');
+  const cleanPath = thumbPath.startsWith('/') ? thumbPath : `/${thumbPath}`;
+  return cleanBase ? `${cleanBase}${cleanPath}` : cleanPath;
+}
+
 export function resolveBoardAssetUrl(
   rawUrl: string | null | undefined,
   boardsApiBase: string,

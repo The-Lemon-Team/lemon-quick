@@ -5,7 +5,7 @@
 >
   <!-- Telegram-style Vertical Folder Rail (Left Edge) -->
   @if (folderLayout() === 'rail') {
-    <nav class="tg-folder-rail flex w-[66px] shrink-0 flex-col items-center py-2.5 px-1" aria-label="Папки досок">
+    <nav class="tg-folder-rail flex w-[58px] shrink-0 flex-col items-center px-1 py-2" aria-label="Папки досок">
       <button
         type="button"
         class="cartoon-icon-btn mb-2 h-8 w-8 shrink-0 rounded-xl text-sm"
@@ -95,20 +95,20 @@
   }
 
   <!-- Right Main Column: Header + Search + Optional Top Folder Tabs + Boards List -->
-  <div class="flex min-w-0 flex-1 flex-col gap-2.5 p-3">
+  <div class="sidebar-main-col flex min-w-0 flex-1 flex-col gap-2 p-2.5">
   <!-- Brand + Clean Header Actions (Telegram-style minimal header + overflow menu) -->
-  <header class="relative flex items-center justify-between gap-2 px-0.5">
-    <div class="flex min-w-0 items-center gap-2.5">
-      <div class="lemon-mascot-badge flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-lg">
+  <header class="sidebar-header relative flex items-center justify-between gap-1.5 px-0.5">
+    <div class="flex min-w-0 flex-1 items-center gap-2">
+      <div class="lemon-mascot-badge sidebar-brand-badge flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-base">
         🍋
       </div>
-      <div class="min-w-0">
-        <h1 class="font-display truncate text-[15px] font-extrabold tracking-tight">Lemon Quick</h1>
-        <p class="chat-muted truncate text-[10.5px] font-medium">{{ envShortLabel() }} · {{ totalBoardsCount() }} досок</p>
+      <div class="min-w-0 flex-1">
+        <h1 class="font-display sidebar-brand-title truncate text-[14px] font-extrabold leading-tight tracking-tight">Lemon Quick</h1>
+        <p class="chat-muted sidebar-brand-sub truncate text-[10px] font-medium">{{ envShortLabel() }} · {{ totalBoardsCount() }} досок</p>
       </div>
     </div>
 
-    <div class="flex shrink-0 items-center gap-1">
+    <div class="sidebar-header-actions flex shrink-0 items-center gap-1">
       @if (compact()) {
         <button
           type="button"
@@ -123,8 +123,8 @@
       @if (showPinButton()) {
         <button
           type="button"
-          class="cartoon-icon-btn rounded-xl text-xs"
-          [class]="mobileMode() ? 'h-9 w-9' : 'h-8 w-8'"
+          class="cartoon-icon-btn sidebar-hide-narrow rounded-xl text-xs"
+          [class]="mobileMode() ? 'h-9 w-9' : 'h-7 w-7'"
           [class.cartoon-pill-btn--active]="alwaysOnTop()"
           title="Поверх всех окон (Tauri)"
           aria-label="Поверх всех окон"
@@ -135,8 +135,18 @@
       }
       <button
         type="button"
-        class="cartoon-icon-btn relative rounded-xl text-sm"
-        [class]="mobileMode() ? 'h-9 w-9' : 'h-8 w-8'"
+        class="cartoon-icon-btn sidebar-hide-narrow rounded-xl text-xs"
+        [class]="mobileMode() ? 'h-9 w-9' : 'h-7 w-7'"
+        title="Быстро сохранить ссылку"
+        aria-label="Сохранить ссылку"
+        (click)="openQuickSaveLink.emit()"
+      >
+        🔗
+      </button>
+      <button
+        type="button"
+        class="cartoon-icon-btn relative rounded-xl text-xs"
+        [class]="mobileMode() ? 'h-9 w-9' : 'h-7 w-7'"
         [class.cartoon-pill-btn--active]="updates.badgeCount() > 0"
         title="Нотификации и дельты"
         aria-label="Нотификации и дельты"
@@ -150,7 +160,7 @@
       <button
         type="button"
         class="cartoon-icon-btn rounded-xl text-sm font-extrabold"
-        [class]="mobileMode() ? 'h-9 w-9' : 'h-8 w-8'"
+        [class]="mobileMode() ? 'h-9 w-9' : 'h-7 w-7'"
         [class.cartoon-pill-btn--active]="menuOpen()"
         title="Меню: тема, сеть, папки, обновление"
         aria-label="Меню боковой панели"
@@ -222,6 +232,14 @@
           <button
             type="button"
             class="header-menu-item flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
+            (click)="openQuickSaveLink.emit(); closeMenu()"
+          >
+            <span>🔗</span>
+            <span>Сохранить ссылку</span>
+          </button>
+          <button
+            type="button"
+            class="header-menu-item flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
             (click)="openAppSettings.emit(); closeMenu()"
           >
             <span>⚙️</span>
@@ -257,13 +275,13 @@
   </header>
 
   <!-- Search + Favorites + New Board -->
-  <div class="flex items-center gap-1.5">
-    <label class="cartoon-search flex min-w-0 flex-1 items-center gap-1.5 rounded-xl px-2.5 py-1.5">
+  <div class="sidebar-search-row flex items-center gap-1">
+    <label class="cartoon-search flex min-w-0 flex-1 items-center gap-1.5 rounded-xl px-2 py-1.5">
       <span class="text-xs opacity-70" aria-hidden="true">🔍</span>
       <input
         type="search"
-        class="w-full bg-transparent text-xs outline-none placeholder:opacity-60"
-        placeholder="Найти доску или папку…"
+        class="w-full min-w-0 bg-transparent text-xs outline-none placeholder:opacity-60"
+        placeholder="Поиск досок…"
         [value]="search()"
         (input)="onSearchInput($event)"
       />
@@ -271,7 +289,7 @@
 
     <button
       type="button"
-      class="cartoon-pill-btn shrink-0 rounded-xl px-2 py-1.5 text-xs font-bold"
+      class="cartoon-pill-btn h-7 w-7 shrink-0 rounded-xl text-xs font-bold"
       [class.cartoon-pill-btn--active]="questsOnly()"
       [attr.aria-pressed]="questsOnly()"
       title="Только доски квестов"
@@ -283,7 +301,7 @@
 
     <button
       type="button"
-      class="cartoon-pill-btn shrink-0 rounded-xl px-2.5 py-1.5 text-xs font-bold"
+      class="cartoon-pill-btn h-7 w-7 shrink-0 rounded-xl text-xs font-bold"
       [class.cartoon-pill-btn--active]="favoritesOnly()"
       [attr.aria-pressed]="favoritesOnly()"
       title="Только избранные доски"
@@ -294,7 +312,7 @@
 
     <button
       type="button"
-      class="cartoon-pill-btn shrink-0 rounded-xl px-2.5 py-1.5 text-xs font-bold"
+      class="cartoon-pill-btn h-7 w-7 shrink-0 rounded-xl text-xs font-bold"
       [class.cartoon-pill-btn--active]="boardCreatorOpen()"
       title="Создать новую доску"
       aria-label="Создать новую доску"
@@ -665,10 +683,11 @@
         Досок по фильтру нет
       </div>
     } @else {
-      @for (board of boards(); track board.slug) {
-        @let accent = boardAccent(board);
-        @let logoSrc = boardLogoUrl(board);
-        @let activity = boardActivityState(board.updatedAt);
+      @for (row of boardRows(); track row.board.slug) {
+        @let board = row.board;
+        @let accent = row.accent;
+        @let logoSrc = row.logoSrc;
+        @let activity = row.activity;
         @let delta = boardDelta(board.slug);
         <div class="board-list-item space-y-1">
           <div
@@ -686,7 +705,7 @@
             <!-- Board Logo Avatar + Live Activity Dot -->
             <div class="relative shrink-0">
               <div
-                class="board-avatar flex h-11 w-11 items-center justify-center overflow-hidden rounded-2xl text-xl"
+                class="board-avatar board-row-avatar flex h-11 w-11 items-center justify-center overflow-hidden rounded-2xl text-xl"
                 [style.background]="'linear-gradient(145deg, ' + accent + '38, ' + accent + '16)'"
                 [style.border]="'1.5px solid ' + (activeSlug() === board.slug ? accent : accent + '55')"
                 [style.box-shadow]="activeSlug() === board.slug ? '0 4px 14px ' + accent + '36' : null"
@@ -694,13 +713,13 @@
                 @if (logoSrc) {
                   <img [src]="logoSrc" [alt]="board.title" loading="lazy" class="h-full w-full object-cover" />
                 } @else {
-                  <span>{{ boardIcon(board) }}</span>
+                  <span>{{ row.icon }}</span>
                 }
               </div>
 
               @if (activity === 'live') {
                 <span
-                  class="board-activity-dot board-activity-dot--live animate-pulse"
+                  class="board-activity-dot board-activity-dot--live"
                   title="Активность недавно (≤ 2ч)"
                 ></span>
               } @else if (activity === 'recent') {
@@ -714,15 +733,18 @@
             <!-- Board Content: Title + Timestamp + Description + Stats/Folders -->
             <div class="min-w-0 flex-1 space-y-1">
               <!-- Row 1: Title, Privacy, Time, Star -->
-              <div class="flex items-center justify-between gap-1.5">
-                <div class="flex min-w-0 items-center gap-1">
-                  <span class="truncate text-[13px] font-bold leading-snug">{{ board.title }}</span>
+              <div class="flex items-start justify-between gap-1.5">
+                <div class="flex min-w-0 flex-1 items-start gap-1">
+                  <span class="board-row-title min-w-0 flex-1 text-[13px] font-bold leading-snug">{{ board.title }}</span>
+                  @if (links.defaultBoardSlug() === board.slug) {
+                    <span class="shrink-0 text-[10px]" title="Доска по умолчанию для ссылок">🔗</span>
+                  }
                   @if (board.privacy === 'PRIVATE') {
                     <span class="shrink-0 text-[10px] opacity-75" title="Приватная доска">🔒</span>
                   }
                 </div>
 
-                <div class="flex shrink-0 items-center gap-1.5">
+                <div class="flex shrink-0 items-center gap-1">
                   @if (delta) {
                     <span
                       class="delta-badge rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none"
@@ -731,8 +753,8 @@
                       +{{ delta.newNotesCount }}
                     </span>
                   }
-                  @if (boardRelativeTime(board.updatedAt); as relTime) {
-                    <span class="chat-muted text-[10px] font-semibold" [title]="'Обновлено: ' + relTime">
+                  @if (row.relTime; as relTime) {
+                    <span class="chat-muted board-row-time text-[10px] font-semibold" [title]="'Обновлено: ' + relTime">
                       {{ relTime }}
                     </span>
                   }
@@ -758,15 +780,15 @@
                   ⚡ {{ delta.latestActorName }}: {{ delta.latestPreview }}
                 </p>
               } @else {
-                <p class="chat-muted text-[11px] leading-snug" [class]="mobileMode() ? 'line-clamp-2' : 'truncate'">
-                  {{ board.description || (boardModeLabel(board) + (board.allowAgents ? ' · ИИ подключены' : ' · Без ИИ')) }}
+                <p class="chat-muted board-row-desc text-[11px] leading-snug" [class]="mobileMode() ? 'line-clamp-2' : 'truncate'">
+                  {{ board.description || (row.modeLabel + (board.allowAgents ? ' · ИИ подключены' : ' · Без ИИ')) }}
                 </p>
               }
 
               <!-- Row 3: Telemetry (Messages, Members, Pinned) + Folders + Hover Actions -->
-              <div class="flex items-center justify-between gap-1 pt-0.5">
-                <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-                  @if (isQuestsBoard(board)) {
+              <div class="relative flex items-center justify-between gap-1 pt-0.5">
+                <div class="board-row-stats flex min-w-0 flex-1 items-center gap-1">
+                  @if (row.isQuests) {
                     @let qChip = questsStore.getBoardSummary(board.slug);
                     <span
                       class="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none"
@@ -794,23 +816,23 @@
 
                   <span
                     class="board-stat-pill inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold leading-none"
-                    [title]="boardMembersTooltip(board)"
+                    [title]="row.membersTooltip"
                   >
                     👥 {{ board.members.length || 1 }}
                   </span>
 
                   @if (board.pinnedCount > 0) {
                     <span
-                      class="board-stat-pill inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold leading-none"
+                      class="board-stat-pill board-row-pinned-stat inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold leading-none"
                       title="Закреплённых заметок"
                     >
                       📌 {{ board.pinnedCount }}
                     </span>
                   }
 
-                  @for (bf of boardFolders(board).slice(0, 2); track bf.id) {
+                  @for (bf of row.folders.slice(0, 2); track bf.id) {
                     <span
-                      class="inline-flex max-w-[84px] items-center gap-0.5 truncate rounded-full px-1.5 py-0.5 text-[9.5px] font-bold leading-none"
+                      class="board-row-folder-pill inline-flex max-w-[84px] items-center gap-0.5 truncate rounded-full px-1.5 py-0.5 text-[9.5px] font-bold leading-none"
                       [style.background]="bf.color + '20'"
                       [style.color]="bf.color"
                     >
@@ -818,17 +840,22 @@
                       <span class="truncate">{{ bf.name }}</span>
                     </span>
                   }
-                  @if (boardFolders(board).length > 2) {
-                    <span class="board-folder-chip rounded-full px-1.5 py-0.5 text-[9px] font-bold leading-none">
-                      +{{ boardFolders(board).length - 2 }}
+                  @if (row.folders.length > 2) {
+                    <span class="board-folder-chip board-row-folder-pill rounded-full px-1.5 py-0.5 text-[9px] font-bold leading-none">
+                      +{{ row.folders.length - 2 }}
+                    </span>
+                  }
+                  @if (row.relTime; as relTime) {
+                    <span class="chat-muted board-row-time-inline hidden text-[9.5px] font-semibold">
+                      · {{ relTime }}
                     </span>
                   }
                 </div>
 
                 <div
-                  class="flex shrink-0 items-center gap-1 group-hover:opacity-100 focus-within:opacity-100"
-                  [class.opacity-0]="!mobileMode() && assigningBoardSlug() !== board.slug && activeSlug() !== board.slug"
-                  [class.opacity-100]="mobileMode() || assigningBoardSlug() === board.slug || activeSlug() === board.slug"
+                  class="board-row-actions flex shrink-0 items-center gap-1"
+                  [class.board-row-actions--mobile]="mobileMode()"
+                  [class.board-row-actions--open]="assigningBoardSlug() === board.slug"
                 >
                   <button
                     type="button"

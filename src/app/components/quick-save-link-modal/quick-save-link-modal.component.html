@@ -1,0 +1,203 @@
+<div
+  class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-5"
+  role="dialog"
+  aria-modal="true"
+  aria-label="Сохранить ссылку"
+  (click)="close.emit()"
+>
+  <form
+    class="chat-island flex max-h-[90dvh] w-full max-w-[460px] flex-col overflow-hidden shadow-2xl"
+    (click)="$event.stopPropagation()"
+    (submit)="$event.preventDefault(); submit()"
+  >
+    <!-- Header -->
+    <header class="chat-stage-head flex items-center justify-between gap-2 px-4 py-3">
+      <div class="flex min-w-0 items-center gap-2.5">
+        <span class="lemon-mascot-badge flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-sm">
+          🔗
+        </span>
+        <div class="min-w-0">
+          <h2 class="font-display truncate text-sm font-extrabold leading-tight">
+            {{ fromShare() ? 'Сохранить ссылку' : 'Быстрое сохранение ссылки' }}
+          </h2>
+          <p class="chat-muted truncate text-[10.5px]">
+            {{
+              hasDefaultBoard()
+                ? 'Сохраняется в выбранную доску по умолчанию'
+                : 'Выберите или создайте доску по умолчанию один раз'
+            }}
+          </p>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        class="cartoon-icon-btn h-7 w-7 shrink-0 rounded-xl text-xs font-bold"
+        aria-label="Закрыть"
+        (click)="close.emit()"
+      >
+        ✕
+      </button>
+    </header>
+
+    <!-- Body -->
+    <div class="scroll-thin min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
+      <!-- URL -->
+      <div class="folder-editor-card space-y-1 rounded-2xl p-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <label for="quick-link-url" class="chat-muted text-[10px] font-bold uppercase tracking-wider">
+            Ссылка (URL)
+          </label>
+          <button
+            type="button"
+            class="cartoon-pill-btn rounded-lg px-2 py-0.5 text-[10.5px] font-bold"
+            [disabled]="pasting()"
+            (click)="pasteFromClipboard()"
+          >
+            {{ pasting() ? '…' : '📋 Вставить' }}
+          </button>
+        </div>
+        <input
+          id="quick-link-url"
+          type="url"
+          inputmode="url"
+          class="cartoon-search w-full rounded-xl px-2.5 py-1.5 text-xs font-medium outline-none"
+          placeholder="https://…"
+          [value]="draftUrl()"
+          (input)="draftUrl.set($any($event.target).value)"
+        />
+      </div>
+
+      <!-- Target Board & Default Setup (high priority, visible without scrolling) -->
+      <div class="folder-editor-card space-y-2 rounded-2xl p-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">Куда сохранить</span>
+          @if (isSelectedBoardDefault()) {
+            <span class="board-folder-chip rounded-full px-2 py-0.5 text-[10px] font-bold">
+              🔗 По умолчанию
+            </span>
+          }
+        </div>
+
+        <div class="w-full">
+          <lemon-themed-select
+            class="block w-full"
+            [options]="boardOptions()"
+            [value]="draftBoardSlug()"
+            [searchable]="true"
+            searchPlaceholder="Найти доску…"
+            placeholder="Выберите доску…"
+            placement="down"
+            panelWidthClass="w-full min-w-[260px]"
+            ariaLabel="Доска для сохранения ссылки"
+            (valueChange)="onBoardChange($event)"
+          />
+        </div>
+
+        @if (!hasDefaultBoard()) {
+          <button
+            type="button"
+            class="cartoon-pill-btn w-full rounded-xl px-3 py-1.5 text-[11px] font-bold disabled:opacity-50"
+            [disabled]="creatingBoard()"
+            (click)="onCreateDefaultBoardClick()"
+          >
+            {{ creatingBoard() ? '⏳ Создаём доску…' : '＋ Создать простую доску «🔗 Ссылки»' }}
+          </button>
+        }
+
+        <div class="space-y-1 pt-0.5">
+          @if (!isSelectedBoardDefault()) {
+            <label class="flex cursor-pointer items-center gap-2 text-[11.5px] font-semibold">
+              <input
+                type="checkbox"
+                class="h-3.5 w-3.5 accent-violet-500"
+                [checked]="setAsDefault()"
+                (change)="setAsDefault.set($any($event.target).checked)"
+              />
+              <span>Запомнить как доску для ссылок</span>
+            </label>
+          }
+
+          <label class="flex cursor-pointer items-center gap-2 text-[11.5px] font-semibold">
+            <input
+              type="checkbox"
+              class="h-3.5 w-3.5 accent-violet-500"
+              [checked]="instantSave()"
+              (change)="instantSave.set($any($event.target).checked)"
+            />
+            <span>Сохранять сразу (без этого окна)</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Title & Comment -->
+      <div class="folder-editor-card space-y-1.5 rounded-2xl p-2.5">
+        <label class="block space-y-1">
+          <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">Заголовок</span>
+          <input
+            type="text"
+            class="cartoon-search w-full rounded-xl px-2.5 py-1.5 text-xs outline-none"
+            placeholder="Название страницы или видео…"
+            [value]="draftTitle()"
+            (input)="draftTitle.set($any($event.target).value)"
+            maxlength="240"
+          />
+        </label>
+
+        <label class="block space-y-1">
+          <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">Заметка</span>
+          <textarea
+            rows="2"
+            class="cartoon-search w-full resize-none rounded-xl px-2.5 py-1.5 text-xs outline-none"
+            placeholder="Почему сохранил / что посмотреть…"
+            [value]="draftComment()"
+            (input)="draftComment.set($any($event.target).value)"
+            maxlength="1000"
+          ></textarea>
+        </label>
+      </div>
+
+      <!-- Tags -->
+      <div class="folder-editor-card space-y-1.5 rounded-2xl p-2.5">
+        <span class="chat-muted block text-[10px] font-bold uppercase tracking-wider">Теги</span>
+        <div class="flex flex-wrap items-center gap-1.5">
+          @for (preset of tagPresets; track preset.tag) {
+            <button
+              type="button"
+              class="folder-pill shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold"
+              [class.folder-pill--active]="draftTags().includes(preset.tag)"
+              (click)="toggleTag(preset.tag)"
+            >
+              {{ preset.icon }} {{ preset.label }}
+            </button>
+          }
+        </div>
+        <input
+          type="text"
+          class="cartoon-search w-full rounded-xl px-2.5 py-1.5 text-xs outline-none"
+          placeholder="Свои теги через пробел или запятую…"
+          [value]="customTagInput()"
+          (input)="customTagInput.set($any($event.target).value)"
+        />
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="chat-composer-wrap flex items-center justify-end gap-2 px-4 py-2.5">
+      <button
+        type="button"
+        class="cartoon-pill-btn rounded-xl px-3.5 py-2 text-xs font-bold"
+        (click)="close.emit()"
+      >
+        Отмена
+      </button>
+      <button
+        type="submit"
+        class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-4 py-2 text-xs font-extrabold disabled:opacity-45"
+        [disabled]="!canSubmit()"
+      >
+        {{ saving() ? '⏳ Сохраняем…' : '🔗 Сохранить' }}
+      </button>
+    </footer>
+  </form>
+</div>

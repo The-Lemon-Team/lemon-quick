@@ -67,6 +67,7 @@ export interface QuickNoteView {
   style: string;
   content: string;
   createdAt: string;
+  formattedTime: string;
   actorId: string | null;
   actorName: string;
   actorAvatar: string | null;
@@ -93,6 +94,7 @@ export interface QuickNoteView {
 export interface LightboxImage {
   url: string;
   caption: string;
+  thumbUrl?: string | null;
 }
 
 export type UpdateSyncReason = 'init' | 'resume' | 'poll' | 'manual' | 'reconnect';

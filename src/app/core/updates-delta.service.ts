@@ -1,6 +1,6 @@
-import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Injectable, NgZone, OnDestroy, computed, inject, signal } from '@angular/core';
 import { BoardActor, BoardNoteView, BoardView } from '@lemon/boards-sdk';
-import { resolveBoardAccent, resolveBoardLogoIcon } from './board-logo.utils';
+import { resolveBoardAccent, resolveBoardLogoIcon, resolveHeroThumbUrl } from './board-logo.utils';
 import {
   BoardDeltaEntry,
   ResumeUpdateBanner,
@@ -10,6 +10,8 @@ import {
 } from './chat-types';
 import { EnvironmentService } from './environment.service';
 import { MobileBridgeService, NativeNotificationPermissionState } from './mobile-bridge.service';
+import { stripMarkdownForPreview } from './quick-markdown.pipe';
+import { perfMarkAction, perfMeasure } from './quick-perf-monitor.service';
 
 const SNAPSHOTS_KEY = 'lemon_quick_sync_snapshots_v1';
 const DELTAS_STATE_KEY = 'lemon_quick_deltas_state_v1';
@@ -45,16 +47,8 @@ interface UpdatesPrefsPayload {
   nativeNotifications: boolean;
 }
 
-function resolveActorAssetUrl(rawUrl: string | null | undefined, base: string): string | null {
-  if (!rawUrl) return null;
-  if (/^(?:https?:|data:|blob:)/i.test(rawUrl)) return rawUrl;
-  const cleanBase = base.replace(/\/+$/, '');
-  const cleanPath = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
-  return cleanBase ? `${cleanBase}${cleanPath}` : cleanPath;
-}
-
 function summarizeNoteContent(note: BoardNoteView): string {
-  const clean = (note.content || '').trim().replace(/\s+/g, ' ');
+  const clean = stripMarkdownForPreview(note.content || '');
   if (clean) return clean.length > 140 ? `${clean.slice(0, 139)}…` : clean;
   if (note.todoItems?.length) return `☑️ Чек-лист (${note.todoItems.length})`;
   if (note.media?.length) {
@@ -100,12 +94,16 @@ function mergeKnownIds(existing: readonly string[], incoming: readonly BoardNote
 
 @Injectable({ providedIn: 'root' })
 export class UpdatesDeltaService implements OnDestroy {
+  private readonly ngZone = inject(NgZone);
   private readonly env = inject(EnvironmentService);
   private readonly mobile = inject(MobileBridgeService);
 
   private snapshots: PersistedSnapshotsPayload = this.loadSnapshots();
   private readonly selfAuthoredNoteIds = new Set<string>();
   private readonly unsubs: Array<() => void> = [];
+  private snapshotSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private deltasSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingDeltasLastCheckedAt: string | null = null;
 
   private active = typeof document !== 'undefined' ? !document.hidden : true;
   private minimizedAt: number | null = null;
@@ -176,6 +174,7 @@ export class UpdatesDeltaService implements OnDestroy {
   openModal(): void {
     this.modalOpen.set(true);
     this.resumeBanner.set(null);
+    perfMarkAction('modal.open', 'notifications');
     void this.mobile.tapHaptic('light');
     void this.refreshNativePermission();
   }
@@ -280,6 +279,24 @@ export class UpdatesDeltaService implements OnDestroy {
   /**
    * Registers a locally created note so our own sent messages never trigger unread deltas.
    */
+  recordBoardNotesSeen(
+    slug: string,
+    notes: readonly BoardNoteView[],
+    board?: BoardView | null,
+  ): void {
+    if (!slug || !notes.length) return;
+    const prev = this.snapshots.boards[slug];
+    this.snapshots.boards[slug] = {
+      notesCount: Math.max(board?.notesCount ?? 0, prev?.notesCount ?? 0, notes.length),
+      updatedAt: board?.updatedAt || maxIsoTimestamp(notes, prev?.updatedAt ?? null) || new Date().toISOString(),
+      knownNoteIds: mergeKnownIds(prev?.knownNoteIds ?? [], notes),
+      maxCreatedAt: maxIsoTimestamp(notes, prev?.maxCreatedAt ?? null),
+      initializedKnownIds: true,
+    };
+    this.snapshots.initialized = true;
+    this.saveSnapshots();
+  }
+
   recordLocalNoteCreated(boardSlug: string, note: BoardNoteView, nextNotesCount?: number): void {
     this.selfAuthoredNoteIds.add(note.id);
     const prev = this.snapshots.boards[boardSlug];
@@ -450,7 +467,7 @@ export class UpdatesDeltaService implements OnDestroy {
             actorId: note.actorId,
             actorName: note.actorName,
             actorAvatar: note.actorAvatar || matchedActor?.avatarIcon || null,
-            actorImageUrl: resolveActorAssetUrl(matchedActor?.avatarImageUrl, heroesBase),
+            actorImageUrl: resolveHeroThumbUrl(matchedActor?.avatarImageUrl, heroesBase),
             actorAccent: note.actorAccent || matchedActor?.accentColor || boardAccent,
             preview: summarizeNoteContent(note),
             style: note.style,
@@ -770,7 +787,7 @@ export class UpdatesDeltaService implements OnDestroy {
         this.active = true;
         this.isAppActive.set(true);
 
-        if (!this.checkOnResume()) return;
+        if (!this.checkOnResume() || !this.syncStatus().lastCheckedAt) return;
         const now = Date.now();
         if (now - this.lastResumeTriggeredAt < RESUME_DEBOUNCE_MS) return;
 
@@ -820,11 +837,23 @@ export class UpdatesDeltaService implements OnDestroy {
   }
 
   private saveSnapshots(): void {
-    try {
-      localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(this.snapshots));
-    } catch {
-      // ignore quota errors
-    }
+    if (this.snapshotSaveTimer) clearTimeout(this.snapshotSaveTimer);
+    this.ngZone.runOutsideAngular(() => {
+      this.snapshotSaveTimer = setTimeout(() => {
+        this.snapshotSaveTimer = null;
+        this.flushSnapshotsNow();
+      }, 600);
+    });
+  }
+
+  private flushSnapshotsNow(): void {
+    perfMeasure('storage.saveSnapshots', () => {
+      try {
+        localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(this.snapshots));
+      } catch {
+        // ignore quota errors
+      }
+    });
   }
 
   private restoreDeltas(): void {
@@ -833,10 +862,23 @@ export class UpdatesDeltaService implements OnDestroy {
       if (!raw) return;
       const parsed = JSON.parse(raw) as Partial<PersistedDeltasPayload>;
       if (parsed.boardDeltas && typeof parsed.boardDeltas === 'object') {
-        this.boardDeltas.set(parsed.boardDeltas);
+        const cleanedDeltas: Record<string, BoardDeltaEntry> = {};
+        for (const [slug, entry] of Object.entries(parsed.boardDeltas)) {
+          if (!entry) continue;
+          cleanedDeltas[slug] = {
+            ...entry,
+            latestPreview: stripMarkdownForPreview(entry.latestPreview),
+          };
+        }
+        this.boardDeltas.set(cleanedDeltas);
       }
       if (Array.isArray(parsed.notifications)) {
-        this.notifications.set(parsed.notifications.slice(0, MAX_NOTIFICATIONS));
+        this.notifications.set(
+          parsed.notifications.slice(0, MAX_NOTIFICATIONS).map((n) => ({
+            ...n,
+            preview: stripMarkdownForPreview(n.preview),
+          })),
+        );
       }
       if (parsed.activeNewNoteIdsByBoard && typeof parsed.activeNewNoteIdsByBoard === 'object') {
         this.activeNewNoteIdsByBoard.set(parsed.activeNewNoteIdsByBoard);
@@ -850,17 +892,30 @@ export class UpdatesDeltaService implements OnDestroy {
   }
 
   private saveDeltas(lastCheckedAt: string | null): void {
-    const payload: PersistedDeltasPayload = {
-      boardDeltas: this.boardDeltas(),
-      notifications: this.notifications().slice(0, MAX_NOTIFICATIONS),
-      activeNewNoteIdsByBoard: this.activeNewNoteIdsByBoard(),
-      lastCheckedAt,
-    };
-    try {
-      localStorage.setItem(DELTAS_STATE_KEY, JSON.stringify(payload));
-    } catch {
-      // ignore quota errors
-    }
+    this.pendingDeltasLastCheckedAt = lastCheckedAt;
+    if (this.deltasSaveTimer) clearTimeout(this.deltasSaveTimer);
+    this.ngZone.runOutsideAngular(() => {
+      this.deltasSaveTimer = setTimeout(() => {
+        this.deltasSaveTimer = null;
+        this.flushDeltasNow();
+      }, 600);
+    });
+  }
+
+  private flushDeltasNow(): void {
+    perfMeasure('storage.saveDeltas', () => {
+      const payload: PersistedDeltasPayload = {
+        boardDeltas: this.boardDeltas(),
+        notifications: this.notifications().slice(0, MAX_NOTIFICATIONS),
+        activeNewNoteIdsByBoard: this.activeNewNoteIdsByBoard(),
+        lastCheckedAt: this.pendingDeltasLastCheckedAt,
+      };
+      try {
+        localStorage.setItem(DELTAS_STATE_KEY, JSON.stringify(payload));
+      } catch {
+        // ignore quota errors
+      }
+    });
   }
 
   private restorePrefs(): void {
@@ -893,6 +948,14 @@ export class UpdatesDeltaService implements OnDestroy {
 
   ngOnDestroy(): void {
     if (this.retryTimer) clearTimeout(this.retryTimer);
+    if (this.snapshotSaveTimer) {
+      clearTimeout(this.snapshotSaveTimer);
+      this.flushSnapshotsNow();
+    }
+    if (this.deltasSaveTimer) {
+      clearTimeout(this.deltasSaveTimer);
+      this.flushDeltasNow();
+    }
     for (const unsub of this.unsubs) unsub();
   }
 }
