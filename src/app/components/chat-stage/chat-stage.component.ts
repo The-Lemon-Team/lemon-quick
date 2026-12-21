@@ -30,6 +30,7 @@ import { ChatWorkspaceStore } from '../../core/chat-workspace.store';
 import { EnvironmentService } from '../../core/environment.service';
 import { MobileBridgeService } from '../../core/mobile-bridge.service';
 import { QuickSocialUiService } from '../../core/quick-social-ui.service';
+import { UpdatesDeltaService } from '../../core/updates-delta.service';
 import { QuickReactionsBarComponent } from '../quick-reactions-bar/quick-reactions-bar.component';
 
 @Component({
@@ -45,6 +46,7 @@ export class ChatStageComponent implements OnDestroy {
   private readonly mobile = inject(MobileBridgeService);
   private readonly store = inject(ChatWorkspaceStore);
   private readonly social = inject(QuickSocialUiService);
+  readonly updates = inject(UpdatesDeltaService);
 
   readonly quickTagPresets = QUICK_TAG_PRESETS;
 
@@ -68,6 +70,7 @@ export class ChatStageComponent implements OnDestroy {
   readonly activeTag = input<string | null>(null);
   readonly selectedQuickTags = input<string[]>([]);
   readonly todoMode = input(false);
+  readonly newNoteIds = input<ReadonlySet<string>>(new Set());
 
   readonly palette = input<ThemePaletteId>('atom');
   readonly themeMode = input<ThemeMode>('dark');
@@ -144,6 +147,14 @@ export class ChatStageComponent implements OnDestroy {
     if (!b) return [];
     return this.boardFolders(b);
   });
+
+  readonly firstNewNoteId = computed<string | null>(() => {
+    const set = this.newNoteIds();
+    if (!set.size) return null;
+    return this.quickNotes().find((n) => set.has(n.id))?.id ?? null;
+  });
+
+  readonly activeBoardNewCount = computed(() => this.newNoteIds().size);
 
   private lastScrollKey = '';
   mobileSearchOpen = false;
@@ -226,6 +237,17 @@ export class ChatStageComponent implements OnDestroy {
         this.lastScrollKey = key;
         setTimeout(() => this.scrollToBottom(), 0);
       }
+    });
+
+    effect(() => {
+      const targetId = this.updates.highlightedNoteId();
+      if (!targetId) return;
+      setTimeout(() => {
+        const container = this.feedScroller()?.nativeElement;
+        if (!container) return;
+        const card = container.querySelector<HTMLElement>(`[data-note-id="${targetId}"]`);
+        card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 80);
     });
 
     this.mobile.registerBackHandler(() => {
@@ -535,6 +557,17 @@ export class ChatStageComponent implements OnDestroy {
     this.mobileSearchOpen = !this.mobileSearchOpen;
     if (!this.mobileSearchOpen && this.messageSearch()) {
       this.messageSearchChange.emit('');
+    }
+  }
+
+  isNewNote(noteId: string): boolean {
+    return this.newNoteIds().has(noteId);
+  }
+
+  markActiveBoardRead(): void {
+    const slug = this.activeBoard()?.slug;
+    if (slug) {
+      this.updates.markBoardSeen(slug);
     }
   }
 

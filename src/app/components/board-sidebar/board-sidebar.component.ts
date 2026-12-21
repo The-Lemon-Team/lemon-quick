@@ -19,10 +19,11 @@ import {
   resolveBoardModeLabel,
 } from '../../core/board-logo.utils';
 import { BoardsChatApiService } from '../../core/boards-chat-api.service';
-import { BoardFolderFilter, ServerEnvKey, ServerEnvOption } from '../../core/chat-types';
+import { BoardFolderFilter, BoardDeltaEntry, ServerEnvKey, ServerEnvOption } from '../../core/chat-types';
 import { ChatWorkspaceStore, getBoardFolderIds } from '../../core/chat-workspace.store';
 import { EnvironmentService } from '../../core/environment.service';
 import { FolderLayoutMode } from '../../core/theme-mode.service';
+import { UpdatesDeltaService } from '../../core/updates-delta.service';
 
 @Component({
   selector: 'app-board-sidebar',
@@ -34,6 +35,7 @@ export class BoardSidebarComponent {
   private readonly env = inject(EnvironmentService);
   private readonly api = inject(BoardsChatApiService);
   private readonly store = inject(ChatWorkspaceStore);
+  readonly updates = inject(UpdatesDeltaService);
 
   readonly boards = input<BoardView[]>([]);
   readonly totalBoardsCount = input(0);
@@ -177,6 +179,10 @@ export class BoardSidebarComponent {
 
   boardAccent(board: BoardView): string {
     return resolveBoardAccent(board);
+  }
+
+  boardDelta(slug: string): BoardDeltaEntry | null {
+    return this.updates.getBoardDelta(slug);
   }
 
   boardRelativeTime(iso: string | null | undefined): string {

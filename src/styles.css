@@ -797,3 +797,87 @@
   border-color: rgb(244 63 94 / 0.65);
   transform: scale(1.06);
 }
+
+/* ───────── Resume Notifications & Deltas ───────── */
+.notif-btn-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9999px;
+  background: var(--tc-success);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 17px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+}
+
+.delta-badge {
+  background: var(--tc-success);
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgb(var(--lemon-success-rgb) / 0.35);
+}
+
+.delta-dot {
+  background: var(--tc-success);
+  box-shadow: 0 0 0 2px var(--tc-island-bg);
+}
+
+.delta-strip {
+  border: 1px solid var(--tc-success-border);
+  background: var(--tc-success-soft);
+  color: var(--tc-ink);
+}
+
+.delta-preview-line {
+  color: var(--tc-success);
+}
+
+.board-row--delta {
+  border-color: var(--tc-success-border) !important;
+  background: linear-gradient(
+    135deg,
+    rgb(var(--lemon-success-rgb) / 0.11),
+    rgb(var(--lemon-tile-rgb) / 0.92)
+  );
+}
+
+.delta-divider {
+  color: var(--tc-success);
+}
+
+.quick-note-card--new {
+  border-color: var(--tc-success-border) !important;
+  box-shadow: 0 0 0 1px rgb(var(--lemon-success-rgb) / 0.22), var(--tc-tile-shadow);
+}
+
+.quick-note-card--highlight {
+  animation: deltaPulseHighlight 2.2s ease-out;
+}
+
+@keyframes deltaPulseHighlight {
+  0% {
+    box-shadow: 0 0 0 3px rgb(var(--lemon-success-rgb) / 0.7), var(--tc-tile-shadow);
+    transform: scale(1.01);
+  }
+  100% {
+    box-shadow: 0 0 0 1px rgb(var(--lemon-success-rgb) / 0.22), var(--tc-tile-shadow);
+    transform: scale(1);
+  }
+}
+
+.resume-update-banner {
+  border: 1px solid var(--tc-success-border);
+  background: rgb(var(--lemon-panel-rgb) / 0.96);
+  color: var(--tc-ink);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.mt-safe {
+  margin-top: env(safe-area-inset-top, 0px);
+}

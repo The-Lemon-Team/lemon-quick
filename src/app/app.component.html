@@ -103,6 +103,7 @@
           [activeTag]="store.activeTag()"
           [selectedQuickTags]="store.selectedQuickTags()"
           [todoMode]="store.todoMode()"
+          [newNoteIds]="store.activeBoardNewNoteIds()"
           [palette]="themeMode.palette()"
           [themeMode]="themeMode.mode()"
           [compact]="themeMode.compact()"
@@ -129,7 +130,7 @@
           (clearTag)="store.activeTag.set(null)"
           (messageSearchChange)="store.messageSearch.set($event)"
           (togglePinnedOnly)="store.pinnedOnly.set(!store.pinnedOnly())"
-          (refresh)="store.activeBoard() && store.loadNotes(store.activeBoard()!.slug); store.activeBoard() && store.refreshBoardMeta(store.activeBoard()!.slug)"
+          (refresh)="store.syncRemoteUpdates('manual')"
           (togglePalette)="themeMode.togglePalette()"
           (toggleThemeMode)="themeMode.toggleMode()"
           (toggleCompact)="themeMode.toggleCompact()"
@@ -154,7 +155,12 @@
         [class.mobile-nav-btn--active]="mobile.mobileView() === 'boards'"
         (click)="setMobileView('boards')"
       >
-        <span class="text-base leading-none" aria-hidden="true">🗂️</span>
+        <span class="relative text-base leading-none" aria-hidden="true">
+          🗂️
+          @if (store.updates.totalDeltaCount() > 0) {
+            <span class="notif-btn-badge">+{{ store.updates.totalDeltaCount() > 99 ? '99' : store.updates.totalDeltaCount() }}</span>
+          }
+        </span>
         <span>Доски</span>
       </button>
 
@@ -194,6 +200,16 @@
       (toggleCompact)="themeMode.toggleCompact()"
       (envChange)="onEnvChange($event)"
       (editFolder)="openFolderFromSettings($event)"
+      (checkUpdatesNow)="store.syncRemoteUpdates('manual')"
+    />
+  }
+
+  <!-- Notifications & Deltas Center Modal -->
+  @if (store.updates.modalOpen()) {
+    <app-notifications-modal
+      (close)="store.updates.closeModal()"
+      (openBoard)="store.openBoardFromUpdate($event.boardSlug, $event.noteId)"
+      (checkNow)="store.syncRemoteUpdates('manual')"
     />
   }
 
@@ -467,6 +483,47 @@
         class="max-h-[82vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl"
         (click)="$event.stopPropagation()"
       />
+    </div>
+  }
+
+  <!-- Resume Update Notification Banner -->
+  @if (store.updates.resumeBanner(); as banner) {
+    <div
+      role="status"
+      class="resume-update-banner fixed left-1/2 z-40 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-2xl px-3.5 py-2 text-xs font-bold shadow-xl"
+      [class]="effectiveMobileMode() ? 'top-3 mt-safe' : 'bottom-5'"
+    >
+      <button
+        type="button"
+        class="flex min-w-0 flex-1 items-center gap-2 text-left"
+        (click)="onOpenResumeBanner()"
+      >
+        <span class="shrink-0 text-sm">🔔</span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate font-extrabold">
+            +{{ banner.newCount }} новых
+            @if (banner.primaryBoardTitle) {
+              · {{ banner.primaryBoardTitle }}
+            } @else {
+              ({{ banner.boardsCount }} доск.)
+            }
+          </span>
+          <span class="block truncate text-[10.5px] font-medium opacity-85">
+            {{ banner.preview }}
+          </span>
+        </span>
+        <span class="delta-badge shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold">
+          Открыть
+        </span>
+      </button>
+      <button
+        type="button"
+        class="ml-0.5 shrink-0 rounded-lg px-1.5 py-0.5 text-xs opacity-75 hover:opacity-100"
+        aria-label="Скрыть уведомление"
+        (click)="store.updates.dismissResumeBanner()"
+      >
+        ✕
+      </button>
     </div>
   }
 

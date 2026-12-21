@@ -22,10 +22,12 @@ import {
   QuickNoteEditPayload,
   QuickNoteSimpleBoardRef,
   QuickNoteView,
+  UpdateSyncReason,
 } from './chat-types';
 import { EnvironmentService } from './environment.service';
 import { IdentityService } from './identity.service';
 import { MobileBridgeService } from './mobile-bridge.service';
+import { UpdatesDeltaService } from './updates-delta.service';
 
 const LAST_BOARD_KEY = 'lemon_timelines_chat_last_board';
 const LAST_ACTOR_KEY = 'lemon_timelines_chat_last_actor';
@@ -131,8 +133,21 @@ export class ChatWorkspaceStore implements OnDestroy {
   private readonly env = inject(EnvironmentService);
   private readonly identity = inject(IdentityService);
   private readonly mobile = inject(MobileBridgeService);
+  readonly updates = inject(UpdatesDeltaService);
 
   private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private syncInFlight: Promise<void> | null = null;
+
+  constructor() {
+    this.updates.registerHandlers({
+      onSyncRequested: (reason, awayMs) => {
+        void this.syncRemoteUpdates(reason, awayMs);
+      },
+      onOpenBoardRequested: (slug) => {
+        void this.openBoardFromUpdate(slug);
+      },
+    });
+  }
 
   readonly boards = signal<BoardView[]>([]);
   readonly folders = signal<BoardFolderView[]>([]);
@@ -220,7 +235,10 @@ export class ChatWorkspaceStore implements OnDestroy {
     const query = this.boardSearch().trim().toLowerCase();
     const favOnly = this.favoritesOnly();
     const folderFilter = this.selectedFolderId();
+    const deltasOnly = this.updates.deltasOnlyFilter();
+    const deltasMap = this.updates.boardDeltas();
     return this.boards().filter((board) => {
+      if (deltasOnly && !deltasMap[board.slug]) return false;
       const fIds = getBoardFolderIds(board);
       if (folderFilter === '__none__' && fIds.length > 0) return false;
       if (folderFilter !== 'ALL' && folderFilter !== '__none__' && !fIds.includes(folderFilter)) {
@@ -386,16 +404,133 @@ export class ChatWorkspaceStore implements OnDestroy {
   });
 
   readonly pinnedCount = computed(() => this.notes().filter((n) => n.isPinned).length);
+  readonly activeBoardNewNoteIds = computed<ReadonlySet<string>>(() =>
+    this.updates.getActiveBoardNewNoteIdSet(this.activeSlug()),
+  );
 
   async init(): Promise<void> {
-    await Promise.all([this.loadBoards(), this.loadFolders(), this.loadActors()]);
+    await Promise.all([this.loadFolders(), this.loadActors()]);
+    await this.syncRemoteUpdates('init');
     this.startPolling();
+    setTimeout(() => {
+      void this.updates.ensureInitialNativePermissionPrompt();
+    }, 1_200);
   }
 
   async reloadAll(): Promise<void> {
-    await Promise.all([this.loadBoards(), this.loadFolders(), this.loadActors()]);
-    const current = this.activeBoard();
-    if (current) await this.loadNotes(current.slug);
+    await Promise.all([this.loadFolders(), this.loadActors()]);
+    await this.syncRemoteUpdates('manual');
+  }
+
+  async syncRemoteUpdates(
+    reason: UpdateSyncReason = 'manual',
+    awayDurationMs: number | null = null,
+  ): Promise<void> {
+    if (this.syncInFlight) {
+      return this.syncInFlight;
+    }
+
+    const isBlockingLoad = reason === 'init' && !this.boards().length;
+    if (isBlockingLoad) {
+      this.loadingBoards.set(true);
+    }
+    if (reason === 'manual' || reason === 'init') {
+      this.error.set(null);
+    }
+    this.updates.markChecking(reason, awayDurationMs);
+
+    const run = (async () => {
+      try {
+        if (reason === 'resume' || reason === 'reconnect') {
+          await this.env.autoAdjustForNetwork();
+        }
+
+        const boards = await this.api.listBoards();
+        const sorted = [...boards].sort((a, b) => {
+          if (Boolean(a.isFavorite) !== Boolean(b.isFavorite)) return a.isFavorite ? -1 : 1;
+          return b.notesCount - a.notesCount;
+        });
+        this.boards.set(sorted);
+
+        let targetSlug = this.activeSlug();
+        const targetExists = targetSlug && sorted.some((b) => b.slug === targetSlug);
+        if (!targetExists) {
+          targetSlug = sorted[0]?.slug ?? null;
+          if (targetSlug) {
+            this.activeSlug.set(targetSlug);
+            this.writeStorage(LAST_BOARD_KEY, targetSlug);
+          }
+        }
+
+        const toInspect = this.updates.findBoardsToInspect(sorted, targetSlug);
+        const notesBySlug = new Map<string, BoardNoteView[]>();
+
+        await Promise.all(
+          toInspect.map(async (board) => {
+            try {
+              const fetched =
+                board.slug === targetSlug
+                  ? await this.api.listNotes(board.slug, 150)
+                  : await this.api.listRecentNotes(board.slug, 40);
+              notesBySlug.set(board.slug, fetched);
+              if (board.slug === targetSlug && this.activeSlug() === targetSlug) {
+                this.notes.set(fetched);
+              }
+            } catch {
+              // skip failed board inspection without failing whole sync
+            }
+          }),
+        );
+
+        const result = this.updates.applyRemoteSnapshot({
+          reason,
+          boards: sorted,
+          activeSlug: targetSlug,
+          notesBySlug,
+          actors: this.actors(),
+          awayDurationMs,
+        });
+
+        if (reason === 'manual') {
+          this.showToast(
+            result.newCount > 0
+              ? `🔔 Найдено новых записей: +${result.newCount}`
+              : '✓ Новых записей на сервере нет',
+          );
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.updates.recordSyncError(reason, msg);
+        if (reason === 'init' || reason === 'manual') {
+          this.error.set(msg);
+        }
+      } finally {
+        if (isBlockingLoad) {
+          this.loadingBoards.set(false);
+        }
+      }
+    })();
+
+    this.syncInFlight = run;
+    try {
+      await run;
+    } finally {
+      if (this.syncInFlight === run) {
+        this.syncInFlight = null;
+      }
+    }
+  }
+
+  async openBoardFromUpdate(slug: string, noteId?: string): Promise<void> {
+    this.updates.closeModal();
+    this.updates.dismissResumeBanner();
+    await this.selectBoard(slug);
+    if (this.mobile.isMobileMode()) {
+      this.mobile.setView('chat');
+    }
+    if (noteId) {
+      this.updates.focusNote(noteId);
+    }
   }
 
   async loadBoards(): Promise<void> {
@@ -756,7 +891,11 @@ export class ChatWorkspaceStore implements OnDestroy {
   }
 
   async selectBoard(slug: string): Promise<void> {
-    const changed = this.activeSlug() !== slug;
+    const prevSlug = this.activeSlug();
+    const changed = prevSlug !== slug;
+    if (changed && prevSlug) {
+      this.updates.markBoardSeen(prevSlug);
+    }
     this.activeSlug.set(slug);
     this.activeTag.set(null);
     if (changed) {
@@ -1088,6 +1227,8 @@ export class ChatWorkspaceStore implements OnDestroy {
       this.boards.update((prev) =>
         prev.map((b) => (b.slug === board.slug ? { ...b, notesCount: b.notesCount + 1 } : b)),
       );
+      this.updates.recordLocalNoteCreated(board.slug, created, board.notesCount + 1);
+      this.updates.markBoardSeen(board.slug);
       const activeSbId = this.selectedSimpleBoardId();
       if (activeSbId) {
         void this.toggleNoteInSimpleBoard(created.id, activeSbId, true);
@@ -1144,6 +1285,7 @@ export class ChatWorkspaceStore implements OnDestroy {
     try {
       const res = await this.api.deleteNote(noteId);
       this.notes.update((prev) => prev.filter((n) => n.id !== noteId));
+      this.updates.recordLocalNoteDeleted(board ? board.slug : '', noteId, Math.max(0, (board?.notesCount ?? 1) - 1));
       if (board) {
         this.boards.update((prev) =>
           prev.map((b) => {
@@ -1299,10 +1441,10 @@ export class ChatWorkspaceStore implements OnDestroy {
   private startPolling(): void {
     if (this.pollTimer) clearInterval(this.pollTimer);
     this.pollTimer = setInterval(() => {
-      const slug = this.activeSlug();
-      if (slug && !this.sending()) {
-        void this.loadNotes(slug, true);
+      if (!this.updates.isAppActive() || this.sending() || this.syncInFlight) {
+        return;
       }
+      void this.syncRemoteUpdates('poll');
     }, 15_000);
   }
 

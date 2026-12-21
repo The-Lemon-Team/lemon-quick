@@ -208,6 +208,58 @@
           }
         </div>
       </section>
+
+      <!-- 5. Background Resume Updates & Notifications -->
+      <section class="folder-editor-card space-y-2 rounded-2xl p-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="chat-muted text-[10px] font-bold uppercase tracking-wider">🔔 Обновления и нотификации</span>
+          <button
+            type="button"
+            class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11px] font-bold disabled:opacity-50"
+            [disabled]="updates.syncStatus().checking"
+            (click)="checkUpdatesNow.emit()"
+          >
+            {{ updates.syncStatus().checking ? '⏳ Проверка…' : '↻ Проверить сейчас' }}
+          </button>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="folder-pill rounded-xl px-3 py-1.5 text-xs font-bold"
+            [class.folder-pill--active]="updates.checkOnResume()"
+            (click)="updates.setCheckOnResume(!updates.checkOnResume())"
+          >
+            🔄 Проверка после раскрытия: {{ updates.checkOnResume() ? 'вкл' : 'выкл' }}
+          </button>
+
+          <button
+            type="button"
+            class="folder-pill rounded-xl px-3 py-1.5 text-xs font-bold"
+            [class.folder-pill--active]="updates.nativeNotifications()"
+            (click)="updates.setNativeNotifications(!updates.nativeNotifications())"
+          >
+            📲 Уведомления OS: {{ updates.nativeNotifications() ? 'вкл' : 'выкл' }}
+          </button>
+        </div>
+
+        @if (mobile.isNative && updates.nativeNotifications() && updates.nativePermission() !== 'granted') {
+          <div class="flex items-center justify-between gap-2 pt-1 text-[11px]">
+            <span class="chat-muted">
+              Статус разрешения Android: <strong>{{ updates.nativePermission() }}</strong>
+            </span>
+            @if (updates.nativePermission() !== 'denied') {
+              <button
+                type="button"
+                class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                (click)="updates.requestNativePermission()"
+              >
+                Разрешить уведомления
+              </button>
+            }
+          </div>
+        }
+      </section>
     </div>
 
     <!-- Footer -->

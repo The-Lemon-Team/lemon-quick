@@ -1,0 +1,317 @@
+<div
+  class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-5"
+  role="dialog"
+  aria-modal="true"
+  aria-label="Нотификации и дельты"
+  (click)="close.emit()"
+>
+  <div
+    class="chat-island flex max-h-[88dvh] w-full max-w-[540px] flex-col overflow-hidden shadow-2xl"
+    (click)="$event.stopPropagation()"
+  >
+    <!-- Header -->
+    <header class="chat-stage-head flex items-center justify-between gap-2 px-4 py-3">
+      <div class="flex min-w-0 items-center gap-2.5">
+        <span class="lemon-mascot-badge flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-sm">
+          🔔
+        </span>
+        <div class="min-w-0">
+          <h2 class="font-display truncate text-sm font-extrabold leading-tight">
+            Нотификации и дельты
+          </h2>
+          <p class="chat-muted truncate text-[10.5px]">
+            Проверка: {{ formatCheckedTime(syncStatus().lastCheckedAt) }} · {{ reasonLabel() }}
+            @if (formatAwayDuration(syncStatus().awayDurationMs); as away) {
+              · {{ away }}
+            }
+          </p>
+        </div>
+      </div>
+
+      <div class="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11px] font-bold disabled:opacity-50"
+          [disabled]="syncStatus().checking"
+          title="Проверить обновления с сервера сейчас"
+          (click)="checkNow.emit()"
+        >
+          {{ syncStatus().checking ? '⏳' : '↻' }} Проверить
+        </button>
+        <button
+          type="button"
+          class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs font-bold"
+          aria-label="Закрыть нотификации"
+          (click)="close.emit()"
+        >
+          ✕
+        </button>
+      </div>
+    </header>
+
+    <!-- Tabs + Actions -->
+    <div
+      class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2"
+      style="border-color: var(--tc-divider)"
+    >
+      <div class="flex items-center gap-1.5" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          class="folder-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-bold"
+          [class.folder-pill--active]="activeTab() === 'notifications'"
+          [attr.aria-selected]="activeTab() === 'notifications'"
+          (click)="activeTab.set('notifications')"
+        >
+          <span>🔔 Нотификации</span>
+          @if (updates.unreadNotificationsCount() > 0) {
+            <span class="delta-badge rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none">
+              +{{ updates.unreadNotificationsCount() }}
+            </span>
+          }
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="folder-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-bold"
+          [class.folder-pill--active]="activeTab() === 'deltas'"
+          [attr.aria-selected]="activeTab() === 'deltas'"
+          (click)="activeTab.set('deltas')"
+        >
+          <span>📊 Дельты</span>
+          @if (updates.totalDeltaCount() > 0) {
+            <span class="delta-badge rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none">
+              +{{ updates.totalDeltaCount() }}
+            </span>
+          }
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        @if (updates.badgeCount() > 0) {
+          <button
+            type="button"
+            class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11px] font-bold"
+            (click)="updates.markAllRead()"
+          >
+            ✓ Прочитать всё
+          </button>
+        }
+        @if (notifications().length > 0) {
+          <button
+            type="button"
+            class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs"
+            title="Очистить историю нотификаций"
+            aria-label="Очистить историю нотификаций"
+            (click)="updates.clearNotificationsHistory()"
+          >
+            🗑️
+          </button>
+        }
+      </div>
+    </div>
+
+    <!-- Body -->
+    <div class="scroll-thin min-h-0 flex-1 space-y-2.5 overflow-y-auto p-4">
+      @if (syncStatus().lastError; as syncErr) {
+        <div class="error-banner flex items-center justify-between gap-2 rounded-2xl px-3 py-2 text-xs font-bold">
+          <span class="truncate">⚠️ Ошибка проверки: {{ syncErr }}</span>
+          <button
+            type="button"
+            class="shrink-0 rounded-lg bg-white/15 px-2 py-0.5 text-[10.5px]"
+            (click)="checkNow.emit()"
+          >
+            Повтор
+          </button>
+        </div>
+      }
+
+      @if (mobile.isNative && updates.nativeNotifications() && updates.nativePermission() !== 'granted') {
+        <div class="folder-editor-card flex items-center justify-between gap-2 rounded-2xl p-2.5 text-xs">
+          <div class="min-w-0">
+            <p class="font-bold">Системные уведомления Android</p>
+            <p class="chat-muted text-[10.5px]">
+              @if (updates.nativePermission() === 'denied') {
+                Разрешение отключено в настройках Android
+              } @else {
+                Разрешите показ новых записей в шторке уведомлений
+              }
+            </p>
+          </div>
+          @if (updates.nativePermission() !== 'denied') {
+            <button
+              type="button"
+              class="cartoon-pill-btn cartoon-pill-btn--active shrink-0 rounded-xl px-2.5 py-1 text-[11px] font-bold"
+              (click)="onRequestPermission()"
+            >
+              Разрешить
+            </button>
+          }
+        </div>
+      }
+
+      @if (activeTab() === 'notifications') {
+        @for (item of notifications(); track item.id) {
+          <article
+            class="board-row flex cursor-pointer items-start gap-2.5 rounded-2xl p-2.5 transition"
+            [class.board-row--delta]="!item.read"
+            (click)="onOpenNotification(item)"
+          >
+            <div class="relative shrink-0 pt-0.5">
+              <lemon-actor-avatar
+                [avatar]="item.actorAvatar"
+                [imageUrl]="item.actorImageUrl"
+                [displayName]="item.actorName"
+                containerClass="w-8 h-8 rounded-full overflow-hidden"
+              />
+              @if (!item.read) {
+                <span
+                  class="delta-dot absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full"
+                  title="Непрочитано"
+                ></span>
+              }
+            </div>
+
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex min-w-0 items-center gap-1.5">
+                  <span
+                    class="inline-flex max-w-[165px] items-center gap-1 truncate rounded-full px-2 py-0.5 text-[10px] font-extrabold"
+                    [style.background]="item.boardAccent + '22'"
+                    [style.color]="item.boardAccent"
+                  >
+                    <span>{{ item.boardIcon }}</span>
+                    <span class="truncate">{{ item.boardTitle }}</span>
+                  </span>
+                  <span class="truncate text-xs font-extrabold">{{ item.actorName }}</span>
+                </div>
+                <span class="chat-muted shrink-0 text-[10px] font-semibold">
+                  {{ formatRelativeTime(item.createdAt) }}
+                </span>
+              </div>
+
+              <p class="line-clamp-2 text-xs leading-snug">{{ item.preview }}</p>
+
+              <div class="flex items-center justify-between gap-2 pt-0.5">
+                <div class="flex flex-wrap items-center gap-1 text-[10px]">
+                  @if (!item.read) {
+                    <span class="delta-badge rounded-full px-1.5 py-0.5 font-extrabold leading-none">
+                      NEW
+                    </span>
+                  }
+                  @if (item.mediaCount > 0) {
+                    <span class="board-stat-pill rounded-full px-1.5 py-0.5 font-bold">
+                      📷 {{ item.mediaCount }}
+                    </span>
+                  }
+                  @if (item.todoCount > 0) {
+                    <span class="board-stat-pill rounded-full px-1.5 py-0.5 font-bold">
+                      ☑️ {{ item.todoCount }}
+                    </span>
+                  }
+                  @for (tag of item.tags.slice(0, 3); track tag) {
+                    <span class="board-folder-chip rounded-full px-1.5 py-0.5 font-bold">
+                      #{{ tag }}
+                    </span>
+                  }
+                </div>
+
+                @if (!item.read) {
+                  <button
+                    type="button"
+                    class="cartoon-pill-btn shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-bold"
+                    title="Отметить прочитанным"
+                    (click)="$event.stopPropagation(); updates.markNotificationRead(item.id)"
+                  >
+                    ✓
+                  </button>
+                }
+              </div>
+            </div>
+          </article>
+        } @empty {
+          <div class="flex flex-col items-center justify-center py-10 text-center">
+            <span class="text-3xl">🫧</span>
+            <p class="mt-2 text-sm font-extrabold">Новых уведомлений пока нет</p>
+            <p class="chat-muted mt-1 max-w-xs text-xs">
+              Когда приложение сворачивается и затем раскрывается, оно проверяет удалённый сервер и показывает новые записи здесь и в дельтах.
+            </p>
+          </div>
+        }
+      } @else {
+        @for (delta of deltaBoards(); track delta.boardSlug) {
+          <article
+            class="board-row board-row--delta flex cursor-pointer items-start gap-2.5 rounded-2xl p-3 transition"
+            (click)="onOpenDeltaBoard(delta)"
+          >
+            <div
+              class="board-avatar flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-lg"
+              [style.background]="'linear-gradient(145deg, ' + delta.boardAccent + '38, ' + delta.boardAccent + '16)'"
+              [style.border]="'1.5px solid ' + delta.boardAccent + '66'"
+            >
+              <span>{{ delta.boardIcon }}</span>
+            </div>
+
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="truncate text-[13px] font-extrabold">{{ delta.boardTitle }}</span>
+                <span class="delta-badge shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-extrabold">
+                  +{{ delta.newNotesCount }} новых
+                </span>
+              </div>
+
+              <div class="chat-muted flex flex-wrap items-center gap-2 text-[10.5px] font-semibold">
+                <span>Было: {{ delta.prevNotesCount }} → Стало: {{ delta.currentNotesCount }}</span>
+                <span>·</span>
+                <span>{{ formatRelativeTime(delta.latestNoteAt) }}</span>
+              </div>
+
+              <p class="line-clamp-2 text-xs leading-snug">
+                <span class="font-bold">{{ delta.latestActorName }}:</span> {{ delta.latestPreview }}
+              </p>
+
+              <div class="flex items-center justify-end gap-1.5 pt-1">
+                <button
+                  type="button"
+                  class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                  (click)="$event.stopPropagation(); updates.markBoardSeen(delta.boardSlug)"
+                >
+                  ✓ Сбросить
+                </button>
+                <button
+                  type="button"
+                  class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                  (click)="$event.stopPropagation(); onOpenDeltaBoard(delta)"
+                >
+                  Открыть →
+                </button>
+              </div>
+            </div>
+          </article>
+        } @empty {
+          <div class="flex flex-col items-center justify-center py-10 text-center">
+            <span class="text-3xl">📊</span>
+            <p class="mt-2 text-sm font-extrabold">Дельты по доскам пусты</p>
+            <p class="chat-muted mt-1 max-w-xs text-xs">
+              Все доски синхронизированы. Новые записи после возврата из фона появятся с бейджем +N.
+            </p>
+          </div>
+        }
+      }
+    </div>
+
+    <!-- Footer -->
+    <footer class="chat-composer-wrap flex items-center justify-between gap-2 px-4 py-2.5 text-[11px]">
+      <span class="chat-muted">
+        Автопроверка при раскрытии: <strong>{{ updates.checkOnResume() ? 'вкл' : 'выкл' }}</strong>
+      </span>
+      <button
+        type="button"
+        class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-4 py-1.5 text-xs font-bold"
+        (click)="close.emit()"
+      >
+        Готово
+      </button>
+    </footer>
+  </div>
+</div>

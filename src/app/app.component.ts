@@ -9,6 +9,7 @@ import { ChatStageComponent } from './components/chat-stage/chat-stage.component
 import { FoldersManagerModalComponent } from './components/folders-manager-modal/folders-manager-modal.component';
 import { NoteCommentsModalComponent } from './components/note-comments-modal/note-comments-modal.component';
 import { NoteLikesModalComponent } from './components/note-likes-modal/note-likes-modal.component';
+import { NotificationsModalComponent } from './components/notifications-modal/notifications-modal.component';
 import { MobileView, ServerEnvKey } from './core/chat-types';
 import { ChatWorkspaceStore } from './core/chat-workspace.store';
 import { EnvironmentService } from './core/environment.service';
@@ -29,6 +30,7 @@ import { MIN_SIDEBAR_WIDTH, ThemeModeService } from './core/theme-mode.service';
     AvatarCropperModalComponent,
     NoteLikesModalComponent,
     NoteCommentsModalComponent,
+    NotificationsModalComponent,
     ActorAvatarComponent,
     CloudThemedSelectComponent,
   ],
@@ -76,9 +78,19 @@ export class AppComponent implements OnInit {
     return this.store.folders().find((f) => f.id === id) ?? null;
   });
 
+  private prevMobileView: MobileView = this.mobile.mobileView();
+
   constructor() {
     effect(() => {
       void this.mobile.syncStatusBar(this.themeMode.palette(), this.themeMode.mode());
+    });
+    effect(() => {
+      const nextView = this.mobile.mobileView();
+      if (this.prevMobileView === 'chat' && nextView === 'boards') {
+        const slug = this.store.activeSlug();
+        if (slug) this.store.updates.markBoardSeen(slug);
+      }
+      this.prevMobileView = nextView;
     });
   }
 
@@ -110,7 +122,21 @@ export class AppComponent implements OnInit {
 
   setMobileView(view: MobileView): void {
     void this.mobile.tapHaptic('light');
+    if (view === 'boards' && this.mobile.mobileView() === 'chat') {
+      const slug = this.store.activeSlug();
+      if (slug) this.store.updates.markBoardSeen(slug);
+    }
     this.mobile.setView(view);
+  }
+
+  onOpenResumeBanner(): void {
+    const banner = this.store.updates.resumeBanner();
+    if (!banner) return;
+    if (banner.boardsCount === 1 && banner.primaryBoardSlug) {
+      void this.store.openBoardFromUpdate(banner.primaryBoardSlug);
+      return;
+    }
+    this.store.updates.openModal();
   }
 
   @HostListener('window:resize')
@@ -167,6 +193,10 @@ export class AppComponent implements OnInit {
     }
     if (this.store.foldersManagerState().open) {
       this.store.closeFolderModal();
+      return;
+    }
+    if (this.store.updates.modalOpen()) {
+      this.store.updates.closeModal();
       return;
     }
     if (this.store.boardModalOpen()) {

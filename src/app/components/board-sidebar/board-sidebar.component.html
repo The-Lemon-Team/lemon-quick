@@ -135,6 +135,20 @@
       }
       <button
         type="button"
+        class="cartoon-icon-btn relative rounded-xl text-sm"
+        [class]="mobileMode() ? 'h-9 w-9' : 'h-8 w-8'"
+        [class.cartoon-pill-btn--active]="updates.badgeCount() > 0"
+        title="Нотификации и дельты"
+        aria-label="Нотификации и дельты"
+        (click)="updates.openModal()"
+      >
+        <span>{{ updates.syncStatus().checking ? '⏳' : '🔔' }}</span>
+        @if (updates.badgeCount() > 0) {
+          <span class="notif-btn-badge">+{{ updates.badgeCount() > 99 ? '99' : updates.badgeCount() }}</span>
+        }
+      </button>
+      <button
+        type="button"
         class="cartoon-icon-btn rounded-xl text-sm font-extrabold"
         [class]="mobileMode() ? 'h-9 w-9' : 'h-8 w-8'"
         [class.cartoon-pill-btn--active]="menuOpen()"
@@ -277,6 +291,43 @@
       ＋
     </button>
   </div>
+
+  <!-- Deltas & New Updates Summary Strip -->
+  @if (updates.totalDeltaCount() > 0 || updates.deltasOnlyFilter()) {
+    <div class="delta-strip flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px]">
+      <button
+        type="button"
+        class="flex min-w-0 flex-1 items-center gap-1.5 text-left font-bold"
+        (click)="updates.openModal()"
+      >
+        <span>⚡</span>
+        <span class="truncate">
+          Дельты: +{{ updates.totalDeltaCount() }} ({{ updates.boardsWithDeltaCount() }} доск.)
+        </span>
+      </button>
+      <div class="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          class="folder-pill rounded-lg px-2 py-0.5 text-[10px] font-bold"
+          [class.folder-pill--active]="updates.deltasOnlyFilter()"
+          (click)="updates.toggleDeltasOnlyFilter()"
+        >
+          Новые
+        </button>
+        @if (updates.totalDeltaCount() > 0) {
+          <button
+            type="button"
+            class="cartoon-icon-btn h-5 w-5 rounded-md text-[10px] font-bold"
+            title="Сбросить дельты (прочитано всё)"
+            aria-label="Сбросить дельты"
+            (click)="updates.markAllRead()"
+          >
+            ✓
+          </button>
+        }
+      </div>
+    </div>
+  }
 
   <!-- Inline Create Board Card -->
   @if (boardCreatorOpen()) {
@@ -560,12 +611,14 @@
         @let accent = boardAccent(board);
         @let logoSrc = boardLogoUrl(board);
         @let activity = boardActivityState(board.updatedAt);
+        @let delta = boardDelta(board.slug);
         <div class="board-list-item space-y-1">
           <div
             role="option"
             tabindex="0"
             class="board-row group relative flex cursor-pointer items-start gap-2.5 rounded-2xl p-2.5"
             [class.board-row--active]="activeSlug() === board.slug"
+            [class.board-row--delta]="!!delta && activeSlug() !== board.slug"
             [style.border-color]="activeSlug() === board.slug ? accent + '99' : null"
             [attr.aria-selected]="activeSlug() === board.slug"
             (click)="selectBoard.emit(board.slug)"
@@ -612,6 +665,14 @@
                 </div>
 
                 <div class="flex shrink-0 items-center gap-1.5">
+                  @if (delta) {
+                    <span
+                      class="delta-badge rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none"
+                      [title]="'Новых записей: ' + delta.newNotesCount"
+                    >
+                      +{{ delta.newNotesCount }}
+                    </span>
+                  }
                   @if (boardRelativeTime(board.updatedAt); as relTime) {
                     <span class="chat-muted text-[10px] font-semibold" [title]="'Обновлено: ' + relTime">
                       {{ relTime }}
@@ -633,10 +694,16 @@
                 </div>
               </div>
 
-              <!-- Row 2: Description / Mode Live Preview -->
-              <p class="chat-muted text-[11px] leading-snug" [class]="mobileMode() ? 'line-clamp-2' : 'truncate'">
-                {{ board.description || (boardModeLabel(board) + (board.allowAgents ? ' · ИИ подключены' : ' · Без ИИ')) }}
-              </p>
+              <!-- Row 2: Description / Live Delta Preview -->
+              @if (delta) {
+                <p class="delta-preview-line text-[11px] font-semibold leading-snug" [class]="mobileMode() ? 'line-clamp-2' : 'truncate'">
+                  ⚡ {{ delta.latestActorName }}: {{ delta.latestPreview }}
+                </p>
+              } @else {
+                <p class="chat-muted text-[11px] leading-snug" [class]="mobileMode() ? 'line-clamp-2' : 'truncate'">
+                  {{ board.description || (boardModeLabel(board) + (board.allowAgents ? ' · ИИ подключены' : ' · Без ИИ')) }}
+                </p>
+              }
 
               <!-- Row 3: Telemetry (Messages, Members, Pinned) + Folders + Hover Actions -->
               <div class="flex items-center justify-between gap-1 pt-0.5">

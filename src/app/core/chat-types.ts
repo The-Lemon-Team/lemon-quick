@@ -94,3 +94,62 @@ export interface LightboxImage {
   url: string;
   caption: string;
 }
+
+export type UpdateSyncReason = 'init' | 'resume' | 'poll' | 'manual' | 'reconnect';
+
+export interface BoardDeltaEntry {
+  boardSlug: string;
+  boardTitle: string;
+  boardIcon: string;
+  boardAccent: string;
+  prevNotesCount: number;
+  currentNotesCount: number;
+  newNotesCount: number;
+  newNoteIds: string[];
+  latestNoteAt: string;
+  latestPreview: string;
+  latestActorName: string;
+}
+
+export interface UpdateNotificationItem {
+  id: string;
+  noteId: string;
+  boardSlug: string;
+  boardTitle: string;
+  boardIcon: string;
+  boardAccent: string;
+  actorId: string | null;
+  actorName: string;
+  actorAvatar: string | null;
+  actorImageUrl: string | null;
+  actorAccent: string;
+  preview: string;
+  style: string;
+  tags: string[];
+  mediaCount: number;
+  todoCount: number;
+  createdAt: string;
+  detectedAt: string;
+  reason: UpdateSyncReason;
+  read: boolean;
+}
+
+export interface ResumeUpdateBanner {
+  id: string;
+  newCount: number;
+  boardsCount: number;
+  primaryBoardSlug: string | null;
+  primaryBoardTitle: string | null;
+  preview: string;
+  checkedAt: string;
+}
+
+export interface UpdateSyncStatus {
+  checking: boolean;
+  lastCheckedAt: string | null;
+  lastReason: UpdateSyncReason | null;
+  lastNewCount: number;
+  lastBoardsChecked: number;
+  lastError: string | null;
+  awayDurationMs: number | null;
+}

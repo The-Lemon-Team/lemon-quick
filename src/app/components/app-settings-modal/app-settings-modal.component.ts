@@ -1,13 +1,15 @@
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
 import { BoardFolderView } from '@lemon/boards-sdk';
 import { ThemeMode, ThemePaletteId } from '@lemon/themes';
 import { ServerEnvKey, ServerEnvOption } from '../../core/chat-types';
+import { MobileBridgeService } from '../../core/mobile-bridge.service';
 import {
   DEFAULT_SIDEBAR_WIDTH,
   FolderLayoutMode,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
 } from '../../core/theme-mode.service';
+import { UpdatesDeltaService } from '../../core/updates-delta.service';
 
 @Component({
   selector: 'app-settings-modal',
@@ -16,6 +18,9 @@ import {
   templateUrl: './app-settings-modal.component.html',
 })
 export class AppSettingsModalComponent {
+  readonly updates = inject(UpdatesDeltaService);
+  readonly mobile = inject(MobileBridgeService);
+
   readonly folderLayout = input<FolderLayoutMode>('rail');
   readonly sidebarWidth = input(DEFAULT_SIDEBAR_WIDTH);
   readonly palette = input<ThemePaletteId>('atom');
@@ -42,6 +47,7 @@ export class AppSettingsModalComponent {
   readonly toggleCompact = output<void>();
   readonly envChange = output<ServerEnvKey>();
   readonly editFolder = output<string>();
+  readonly checkUpdatesNow = output<void>();
 
   onWidthSlider(event: Event): void {
     const val = Number((event.target as HTMLInputElement).value);

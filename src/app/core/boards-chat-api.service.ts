@@ -10,6 +10,7 @@ import {
   BoardNoteLikeEventView,
   BoardNoteLikesSummaryView,
   BoardNoteMedia,
+  BoardNoteSort,
   BoardNoteView,
   BoardView,
   CreateBoardFolderInput,
@@ -143,6 +144,13 @@ export class BoardsChatApiService {
 
   listNotes(slug: string, _limit?: number): Promise<BoardNoteView[]> {
     return this.request<BoardNoteView[]>('GET', `/boards/${encodeURIComponent(slug)}/notes`);
+  }
+
+  listRecentNotes(slug: string, limit = 40, sort: BoardNoteSort = 'recent'): Promise<BoardNoteView[]> {
+    const params = new HttpParams()
+      .set('limit', String(Math.max(1, Math.min(200, Math.floor(limit)))))
+      .set('sort', sort);
+    return this.request<BoardNoteView[]>('GET', `/boards/${encodeURIComponent(slug)}/notes`, undefined, params);
   }
 
   createNote(slug: string, input: CreateNoteInput): Promise<BoardNoteView> {
