@@ -26,6 +26,23 @@ export function resolveBoardLogoUrl(
   return resolveBoardAssetUrl(board?.style?.logoUrl, boardsApiBase, mediaApiBase);
 }
 
+export function isQuestsCapableBoard(board: BoardView | null | undefined): boolean {
+  if (!board) return false;
+  if (board.boardMode === 'QUESTS') return true;
+  const desktopWidgets = board.desktopConfig?.widgets;
+  if (Array.isArray(desktopWidgets) && desktopWidgets.some((w) => String(w?.kind ?? '').startsWith('QUEST_'))) {
+    return true;
+  }
+  const simpleBoards = board.simpleBoards;
+  if (
+    Array.isArray(simpleBoards) &&
+    simpleBoards.some((tab) => Array.isArray(tab?.widgets) && tab.widgets.some((w) => String(w?.kind ?? '').startsWith('QUEST_')))
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function resolveBoardLogoIcon(board: BoardView | null | undefined): string {
   if (!board) return '🧩';
   const explicit = board.style?.icon?.trim();
@@ -33,6 +50,7 @@ export function resolveBoardLogoIcon(board: BoardView | null | undefined): strin
   const title = board.title.trim();
   const first = Array.from(title)[0] ?? '';
   if (first && /\p{Extended_Pictographic}/u.test(first)) return first;
+  if (isQuestsCapableBoard(board)) return '🎯';
   switch (board.boardMode) {
     case 'HORIZONTAL_TIMELINE':
       return '🌍';
@@ -42,6 +60,8 @@ export function resolveBoardLogoIcon(board: BoardView | null | undefined): strin
       return '📓';
     case 'DESKTOP':
       return '🖥️';
+    case 'QUESTS':
+      return '🎯';
     default:
       return '🧩';
   }
@@ -60,6 +80,8 @@ export function resolveBoardAccent(board: BoardView | null | undefined): string 
       return '#fb923c';
     case 'DESKTOP':
       return '#10b981';
+    case 'QUESTS':
+      return '#f59e0b';
     default:
       return '#7c3aed';
   }
@@ -76,6 +98,8 @@ export function resolveBoardModeLabel(board: BoardView | null | undefined): stri
       return 'Дневник';
     case 'DESKTOP':
       return 'Стол';
+    case 'QUESTS':
+      return 'Квесты';
     default:
       return 'Доска';
   }

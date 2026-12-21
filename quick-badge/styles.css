@@ -568,7 +568,8 @@ body {
   color: var(--qb-ink);
   background: var(--qb-soft-hover);
 }
-.f-pill.is-active {
+.f-pill.is-active,
+.f-pill.is-active:hover {
   background: var(--qb-accent);
   color: #fff;
 }
@@ -1472,4 +1473,304 @@ body {
   font-weight: 600;
   color: var(--qb-ink);
   cursor: pointer;
+}
+
+/* ───────── Lemon Quests Stage (Quick Badge Desktop & Mobile) ───────── */
+.quest-mode-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--qb-line);
+  background: var(--qb-surface);
+}
+.q-tab {
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 5px 8px;
+  background: var(--qb-soft);
+  color: var(--qb-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.q-tab.is-active {
+  background: var(--qb-accent);
+  color: #fff;
+}
+.quests-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.quests-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--qb-line);
+  background: var(--qb-surface);
+}
+.quests-hud__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.quests-date-nav,
+.quests-hud__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.quests-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.quests-progress-track {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--qb-soft);
+  overflow: hidden;
+}
+.quests-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, var(--qb-accent));
+  transition: width 220ms ease;
+}
+.quests-progress-pct {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--qb-ink);
+  white-space: nowrap;
+}
+.quests-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.q-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.q-sec-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--qb-muted);
+  padding: 0 2px;
+}
+.q-card {
+  border-radius: 14px;
+  border: 1px solid var(--qb-line);
+  background: var(--qb-surface);
+  overflow: hidden;
+}
+.q-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+}
+.q-card-title-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+.q-ico {
+  font-size: 16px;
+  flex: none;
+}
+.q-titles {
+  min-width: 0;
+  flex: 1;
+}
+.q-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--qb-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.q-meta {
+  font-size: 10.5px;
+  color: var(--qb-muted);
+  margin-top: 1px;
+}
+.q-steps {
+  border-top: 1px solid var(--qb-line);
+}
+.q-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  border-top: 1px solid var(--qb-line);
+  min-height: 40px;
+}
+.q-step:first-child {
+  border-top: 0;
+}
+.q-step.is-review {
+  background: rgba(245, 158, 11, 0.12);
+}
+.q-step.is-done .q-step-main,
+.q-step.is-skipped .q-step-main {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+.q-check {
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  flex: none;
+  border-radius: 6px;
+  border: 1.5px solid var(--qb-line);
+  background: var(--qb-soft);
+  color: var(--qb-ink);
+  font-size: 11px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.q-check--round {
+  border-radius: 999px;
+}
+.q-step.is-done .q-check {
+  background: #10b981;
+  border-color: #10b981;
+  color: #fff;
+}
+.q-step-main {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.38;
+  word-break: break-word;
+  color: var(--qb-ink);
+  cursor: pointer;
+}
+.q-step-note {
+  font-size: 10px;
+  color: var(--qb-muted);
+  margin-top: 2px;
+}
+.q-step-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.q-time {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--qb-muted);
+}
+.q-mini-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 1px solid var(--qb-line);
+  background: var(--qb-soft);
+  color: var(--qb-ink);
+  font-size: 10.5px;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.q-confirm-btn {
+  padding: 2px 7px;
+  border-radius: 7px;
+  border: 0;
+  background: #10b981;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.q-done-pill {
+  background: #10b981 !important;
+  color: #fff !important;
+  border-color: #10b981 !important;
+}
+.q-week-dots {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  padding: 0 10px 10px;
+}
+.q-day-dot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 2px;
+  border-radius: 8px;
+  background: var(--qb-soft);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--qb-muted);
+}
+.q-day-dot.is-done {
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+}
+.q-day-dot.is-today {
+  outline: 1.5px solid var(--qb-accent);
+}
+.q-empty-card {
+  border-radius: 16px;
+  border: 1px solid var(--qb-line);
+  background: var(--qb-surface);
+  padding: 22px 14px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.q-empty-ico {
+  font-size: 30px;
+}
+.q-empty-title {
+  font-size: 13.5px;
+  font-weight: 800;
+}
+.q-empty-sub {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--qb-muted);
+}
+.q-empty-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+.modal-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }

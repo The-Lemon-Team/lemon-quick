@@ -136,6 +136,12 @@ const state = {
   confirmDeleteNoteId: null,
   pendingMedia: [],
   sending: false,
+  subView: 'chat',
+  questDateKey: '',
+  questKindFilter: 'ALL',
+  questBundle: null,
+  questLoading: false,
+  collapsedChecklists: new Set(),
 };
 
 // Stale-while-revalidate per-board notes cache + in-flight deduplication + YouTube oEmbed cache
@@ -209,6 +215,34 @@ const el = {
   lightboxLink: $('lightboxLink'),
   lightboxClose: $('lightboxClose'),
   toastBar: $('toastBar'),
+  boardSubModeBar: $('boardSubModeBar'),
+  tabQuestsBtn: $('tabQuestsBtn'),
+  tabChatBtn: $('tabChatBtn'),
+  questsStage: $('questsStage'),
+  chatFilterStrip: $('chatFilterStrip'),
+  chatComposerWrap: $('chatComposerWrap'),
+  qPrevDayBtn: $('qPrevDayBtn'),
+  qTodayBtn: $('qTodayBtn'),
+  qNextDayBtn: $('qNextDayBtn'),
+  qSyncTasksBtn: $('qSyncTasksBtn'),
+  qAddBtn: $('qAddBtn'),
+  qProgressFill: $('qProgressFill'),
+  qProgressLabel: $('qProgressLabel'),
+  qFilterPills: $('qFilterPills'),
+  questsBody: $('questsBody'),
+  createQuestModal: $('createQuestModal'),
+  createQuestClose: $('createQuestClose'),
+  createQuestCancelBtn: $('createQuestCancelBtn'),
+  createQuestSubmitBtn: $('createQuestSubmitBtn'),
+  newQuestKindSelect: $('newQuestKindSelect'),
+  newQuestTitleInput: $('newQuestTitleInput'),
+  newQuestSlotSelect: $('newQuestSlotSelect'),
+  newQuestTimeInput: $('newQuestTimeInput'),
+  newQuestStepsInput: $('newQuestStepsInput'),
+  newQuestTargetInput: $('newQuestTargetInput'),
+  qRoutineFields: $('qRoutineFields'),
+  qChecklistField: $('qChecklistField'),
+  qHabitField: $('qHabitField'),
 };
 
 function loadLS(key, fallback) {
@@ -705,9 +739,22 @@ function setView(nextView) {
   }
 }
 
+function isQuestsCapableBoard(board) {
+  if (!board) return false;
+  if (board.boardMode === 'QUESTS') return true;
+  const dw = board.desktopConfig?.widgets;
+  if (Array.isArray(dw) && dw.some((w) => String(w?.kind || '').startsWith('QUEST_'))) return true;
+  const sb = board.simpleBoards;
+  if (Array.isArray(sb) && sb.some((t) => Array.isArray(t?.widgets) && t.widgets.some((w) => String(w?.kind || '').startsWith('QUEST_')))) {
+    return true;
+  }
+  return false;
+}
+
 function boardEmoji(board) {
   const first = Array.from((board.title || '').trim())[0] || '';
   if (first && /\p{Extended_Pictographic}/u.test(first)) return first;
+  if (isQuestsCapableBoard(board)) return '🎯';
   switch (board.boardMode) {
     case 'HORIZONTAL_TIMELINE':
       return '🌍';
@@ -717,6 +764,8 @@ function boardEmoji(board) {
       return '📓';
     case 'DESKTOP':
       return '🖥️';
+    case 'QUESTS':
+      return '🎯';
     default:
       return '🧩';
   }
@@ -732,6 +781,8 @@ function boardModeLabel(board) {
       return 'Дневник';
     case 'DESKTOP':
       return 'Стол';
+    case 'QUESTS':
+      return 'Квесты';
     default:
       return 'Доска';
   }
@@ -741,6 +792,8 @@ function boardAccentHex(board) {
   const accent = board.style?.accent;
   if (accent && accent.startsWith('#')) return accent;
   switch (board.boardMode) {
+    case 'QUESTS':
+      return '#f59e0b';
     case 'HORIZONTAL_TIMELINE':
       return '#38bdf8';
     case 'VERTICAL_TIMELINE':
@@ -846,6 +899,7 @@ function renderHomeBoards() {
     if (modeFilter === 'favorite' && !b.isFavorite) return false;
     if (modeFilter === 'PRIVATE' && b.privacy !== 'PRIVATE') return false;
     if (modeFilter === 'SIMPLE' && !isSingleBoard(b)) return false;
+    if (modeFilter === 'QUESTS' && !isQuestsCapableBoard(b)) return false;
     if (
       ['DIARY', 'HORIZONTAL_TIMELINE', 'VERTICAL_TIMELINE'].includes(modeFilter) &&
       b.boardMode !== modeFilter
@@ -1433,8 +1487,15 @@ async function selectBoard(slug) {
   state.activeSlug = slug;
   state.tagFilter = null;
   saveLS('qb_board', slug);
+  const board = state.boards.find((b) => b.slug === slug);
+  const isQuests = isQuestsCapableBoard(board);
+  setSubView(isQuests ? 'quests' : 'chat', false);
   renderHeader();
   el.feedContainer.scrollTop = 0;
+
+  if (isQuests) {
+    void loadQuestDay(slug, state.questDateKey || todayLocalDateKey());
+  }
 
   // Stale-while-revalidate: render cached notes in <1ms before any network call
   const cached = notesCache.get(slug);
@@ -2143,6 +2204,466 @@ if (isCapacitor && cap?.Plugins?.App?.addListener) {
     }
   });
 }
+
+/* ─────────────────────────── Quick Badge Quests Screen ────────────────────────── */
+
+function todayLocalDateKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function shiftDateKey(dateKey, delta) {
+  const p = (dateKey || todayLocalDateKey()).split('-').map(Number);
+  const dt = new Date(p[0], p[1] - 1, p[2] + delta);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+function formatQuestDate(dateKey) {
+  const today = todayLocalDateKey();
+  const months = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+  const p = dateKey.split('-').map(Number);
+  const dt = new Date(p[0], p[1] - 1, p[2]);
+  if (dateKey === today) return `Сегодня, ${dt.getDate()} ${months[dt.getMonth()]}`;
+  return `${dt.getDate()} ${months[dt.getMonth()]}`;
+}
+
+function setSubView(nextSub, triggerLoad = true) {
+  const board = activeBoard();
+  const showBar = Boolean(board && (isQuestsCapableBoard(board) || nextSub === 'quests'));
+  state.subView = nextSub;
+  el.boardSubModeBar?.classList.toggle('hidden', !showBar);
+  el.tabQuestsBtn?.classList.toggle('is-active', nextSub === 'quests');
+  el.tabChatBtn?.classList.toggle('is-active', nextSub === 'chat');
+  el.tabQuestsBtn?.setAttribute('aria-selected', String(nextSub === 'quests'));
+  el.tabChatBtn?.setAttribute('aria-selected', String(nextSub === 'chat'));
+
+  const isQ = nextSub === 'quests';
+  el.questsStage?.classList.toggle('hidden', !isQ);
+  el.chatFilterStrip?.classList.toggle('hidden', isQ);
+  el.feedContainer?.classList.toggle('hidden', isQ);
+  el.chatComposerWrap?.classList.toggle('hidden', isQ);
+
+  if (isQ && triggerLoad && board) {
+    void loadQuestDay(board.slug, state.questDateKey || todayLocalDateKey());
+  }
+}
+
+async function loadQuestDay(slug, dateKey) {
+  const targetDate = dateKey || todayLocalDateKey();
+  state.questDateKey = targetDate;
+  if (el.qTodayBtn) el.qTodayBtn.textContent = formatQuestDate(targetDate);
+
+  const cacheKey = `qb_quests_${state.env}_${slug}_${targetDate}`;
+  const cached = loadJSON(cacheKey);
+  if (cached) {
+    state.questBundle = cached;
+    renderQuestsStage();
+  } else {
+    state.questLoading = true;
+    renderQuestsStage();
+  }
+
+  try {
+    const data = await apiFetch(
+      `/boards/${encodeURIComponent(slug)}/quests/day?date=${encodeURIComponent(targetDate)}`,
+    );
+    if (state.activeSlug === slug && state.questDateKey === targetDate) {
+      state.questBundle = data;
+      state.questLoading = false;
+      saveJSON(cacheKey, data);
+      renderQuestsStage();
+    }
+  } catch (err) {
+    state.questLoading = false;
+    renderQuestsStage();
+    showToast(`⚠️ ${err.message}`);
+  }
+}
+
+function renderQuestsStage() {
+  if (!el.questsBody) return;
+  const day = state.questBundle;
+  if (el.qTodayBtn) {
+    el.qTodayBtn.textContent = formatQuestDate(state.questDateKey || todayLocalDateKey());
+  }
+
+  if (state.questLoading && !day) {
+    el.questsBody.innerHTML = '<div class="lemon-chat-state">⏳ Загружаем квесты…</div>';
+    return;
+  }
+
+  const pct = day?.summary?.overallPercent ?? 0;
+  if (el.qProgressFill) el.qProgressFill.style.width = `${pct}%`;
+  if (el.qProgressLabel) {
+    const nr = day?.summary?.checklistNeedsReview || 0;
+    el.qProgressLabel.textContent = nr > 0 ? `${pct}% · 🤖 ${nr}` : `${pct}%`;
+  }
+
+  const totalQ = (day?.routines?.length || 0) + (day?.checklists?.length || 0) + (day?.habits?.length || 0);
+  el.questsBody.innerHTML = '';
+
+  if (!day || totalQ === 0) {
+    const box = document.createElement('div');
+    box.className = 'q-empty-card';
+    box.innerHTML = '<div class="q-empty-ico">🎯</div><div class="q-empty-title">Квестов пока нет</div><p class="q-empty-sub">Загрузите готовый стартовый набор или создайте первый квест.</p>';
+    const row = document.createElement('div');
+    row.className = 'q-empty-actions';
+    const seedBtn = document.createElement('button');
+    seedBtn.type = 'button';
+    seedBtn.className = 'mini-pill mini-pill--accent';
+    seedBtn.textContent = '✨ Стартовый набор';
+    seedBtn.addEventListener('click', async () => {
+      if (!state.activeSlug) return;
+      seedBtn.disabled = true;
+      try {
+        const res = await apiFetch(
+          `/boards/${encodeURIComponent(state.activeSlug)}/quests/preset/starter?date=${encodeURIComponent(state.questDateKey || todayLocalDateKey())}`,
+          { method: 'POST', body: '{}' },
+        );
+        state.questBundle = res;
+        renderQuestsStage();
+        showToast('✨ Стартовый набор создан');
+      } catch (err) {
+        showToast(`⚠️ ${err.message}`);
+      }
+    });
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'mini-pill';
+    addBtn.textContent = '＋ Вручную';
+    addBtn.addEventListener('click', openCreateQuestModal);
+    row.append(seedBtn, addBtn);
+    box.appendChild(row);
+    el.questsBody.appendChild(box);
+    return;
+  }
+
+  const filter = state.questKindFilter || 'ALL';
+  const frag = document.createDocumentFragment();
+
+  // 1. Checklists
+  if ((filter === 'ALL' || filter === 'CHECKLIST') && day.checklists?.length) {
+    const sec = document.createElement('div');
+    sec.className = 'q-section';
+    const h = document.createElement('div');
+    h.className = 'q-sec-title';
+    h.textContent = '✅ Живые чеклисты';
+    sec.appendChild(h);
+
+    for (const run of day.checklists) {
+      const card = document.createElement('div');
+      card.className = 'q-card';
+      const collapsed = state.collapsedChecklists.has(run.id);
+
+      const head = document.createElement('div');
+      head.className = 'q-card-head';
+      const titleBox = document.createElement('div');
+      titleBox.className = 'q-card-title-box';
+      titleBox.innerHTML = `<span class="q-ico">${escapeHtml(run.template.icon || '✅')}</span><div class="q-titles"><div class="q-title">${escapeHtml(run.template.title)}</div><div class="q-meta">${run.progress.completed}/${run.progress.total} (${run.progress.percent}%)${run.progress.needsReview ? ` · 🤖 ${run.progress.needsReview} провер.` : ''}</div></div>`;
+      titleBox.addEventListener('click', () => {
+        if (state.collapsedChecklists.has(run.id)) state.collapsedChecklists.delete(run.id);
+        else state.collapsedChecklists.add(run.id);
+        renderQuestsStage();
+      });
+
+      const pubBtn = document.createElement('button');
+      pubBtn.type = 'button';
+      pubBtn.className = `mini-pill${run.projectedNoteId ? ' mini-pill--accent' : ''}`;
+      pubBtn.textContent = run.projectedNoteId ? '📌 Обн.' : '📌 В ленту';
+      pubBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        try {
+          await apiFetch(`/boards/${encodeURIComponent(state.activeSlug)}/quests/runs/${encodeURIComponent(run.id)}/publish-note`, { method: 'POST', body: '{}' });
+          showToast('📌 Сводка опубликована в ленту');
+          void loadQuestDay(state.activeSlug, state.questDateKey);
+          void loadNotes(state.activeSlug, false);
+        } catch (err) {
+          showToast(`⚠️ ${err.message}`);
+        }
+      });
+
+      head.append(titleBox, pubBtn);
+      card.appendChild(head);
+
+      if (!collapsed && run.steps?.length) {
+        const list = document.createElement('div');
+        list.className = 'q-steps';
+        for (const step of run.steps) {
+          const row = document.createElement('div');
+          row.className = `q-step${step.status === 'DONE' ? ' is-done' : ''}${step.status === 'NEEDS_REVIEW' ? ' is-review' : ''}`;
+
+          const chk = document.createElement('button');
+          chk.type = 'button';
+          chk.className = 'q-check';
+          chk.textContent = step.status === 'DONE' ? '✓' : step.status === 'NEEDS_REVIEW' ? '!' : '';
+          chk.addEventListener('click', () => {
+            const nextStatus = step.status === 'DONE' ? 'OPEN' : 'DONE';
+            void mutateQuestStep(run.id, step.stepId, { status: nextStatus });
+          });
+
+          const lbl = document.createElement('div');
+          lbl.className = 'q-step-main';
+          lbl.textContent = step.title;
+          if (step.artifactNote) {
+            const note = document.createElement('div');
+            note.className = 'q-step-note';
+            note.textContent = `📝 ${step.artifactNote}`;
+            lbl.appendChild(note);
+          }
+
+          const acts = document.createElement('div');
+          acts.className = 'q-step-acts';
+          if (step.status === 'NEEDS_REVIEW') {
+            const okBtn = document.createElement('button');
+            okBtn.type = 'button';
+            okBtn.className = 'q-confirm-btn';
+            okBtn.textContent = '✓';
+            okBtn.title = 'Подтвердить шаг агента';
+            okBtn.addEventListener('click', () => void mutateQuestStep(run.id, step.stepId, { status: 'DONE' }));
+            acts.appendChild(okBtn);
+          }
+          const modeBtn = document.createElement('button');
+          modeBtn.type = 'button';
+          modeBtn.className = 'q-mini-btn';
+          modeBtn.textContent = step.executionMode === 'DELEGATED' ? '🤖' : step.executionMode === 'ASSISTED' ? '🤝' : '👤';
+          modeBtn.title = 'Сменить режим (Вручную / Ассистент / Агенту)';
+          modeBtn.addEventListener('click', () => {
+            const order = ['MANUAL', 'ASSISTED', 'DELEGATED'];
+            const nextMode = order[(order.indexOf(step.executionMode) + 1) % order.length];
+            void mutateQuestStep(run.id, step.stepId, { executionMode: nextMode });
+          });
+          acts.appendChild(modeBtn);
+
+          const url = step.externalUrl || step.entityRef?.url;
+          if (url && isSafeHttpUrl(url)) {
+            const link = document.createElement('a');
+            link.className = 'q-mini-btn';
+            link.href = url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = '↗';
+            acts.appendChild(link);
+          }
+
+          row.append(chk, lbl, acts);
+          list.appendChild(row);
+        }
+        card.appendChild(list);
+      }
+      sec.appendChild(card);
+    }
+    frag.appendChild(sec);
+  }
+
+  // 2. Routines
+  if ((filter === 'ALL' || filter === 'ROUTINE') && day.routines?.length) {
+    const sec = document.createElement('div');
+    sec.className = 'q-section';
+    const h = document.createElement('div');
+    h.className = 'q-sec-title';
+    h.textContent = `⏰ Рутина дня (${day.summary.routineCompleted}/${day.summary.routineTotal})`;
+    sec.appendChild(h);
+
+    const card = document.createElement('div');
+    card.className = 'q-card';
+    for (const run of day.routines) {
+      const row = document.createElement('div');
+      row.className = `q-step${run.status === 'DONE' ? ' is-done' : ''}${run.status === 'SKIPPED' ? ' is-skipped' : ''}`;
+      const chk = document.createElement('button');
+      chk.type = 'button';
+      chk.className = 'q-check q-check--round';
+      chk.textContent = run.status === 'DONE' ? '✓' : run.status === 'SKIPPED' ? '–' : '';
+      chk.addEventListener('click', () => void mutateQuestRun(run.templateId, run.status === 'DONE' ? 'OPEN' : 'DONE'));
+
+      const lbl = document.createElement('div');
+      lbl.className = 'q-step-main';
+      lbl.textContent = `${run.template.icon || '⏰'} ${run.template.title}`;
+      lbl.addEventListener('click', () => void mutateQuestRun(run.templateId, run.status === 'DONE' ? 'OPEN' : 'DONE'));
+
+      const acts = document.createElement('div');
+      acts.className = 'q-step-acts';
+      if (run.template.scheduledTime) {
+        const tm = document.createElement('span');
+        tm.className = 'q-time';
+        tm.textContent = run.template.scheduledTime;
+        acts.appendChild(tm);
+      }
+      const skip = document.createElement('button');
+      skip.type = 'button';
+      skip.className = 'q-mini-btn';
+      skip.textContent = '⏭';
+      skip.title = 'Пропустить сегодня';
+      skip.addEventListener('click', () => void mutateQuestRun(run.templateId, run.status === 'SKIPPED' ? 'OPEN' : 'SKIPPED'));
+      acts.appendChild(skip);
+
+      row.append(chk, lbl, acts);
+      card.appendChild(row);
+    }
+    sec.appendChild(card);
+    frag.appendChild(sec);
+  }
+
+  // 3. Habits
+  if ((filter === 'ALL' || filter === 'HABIT_TREND') && day.habits?.length) {
+    const sec = document.createElement('div');
+    sec.className = 'q-section';
+    const h = document.createElement('div');
+    h.className = 'q-sec-title';
+    h.textContent = `📈 Привычки (${day.summary.habitCompletedToday}/${day.summary.habitTotal})`;
+    sec.appendChild(h);
+
+    for (const run of day.habits) {
+      const card = document.createElement('div');
+      card.className = 'q-card q-habit-card';
+      const st = run.habitStats;
+      const head = document.createElement('div');
+      head.className = 'q-card-head';
+      head.innerHTML = `<div class="q-card-title-box"><span class="q-ico">${escapeHtml(run.template.icon || '📈')}</span><div class="q-titles"><div class="q-title">${escapeHtml(run.template.title)}</div><div class="q-meta">${st ? `Неделя ${st.weekCompletedCount}/${st.weeklyTargetDays} · 🔥 ${st.currentWeeklyStreak} нед.` : ''}</div></div></div>`;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `mini-pill${run.status === 'DONE' ? ' q-done-pill' : ' mini-pill--accent'}`;
+      btn.textContent = run.status === 'DONE' ? '✓ Сделано' : '＋ Отметить';
+      btn.addEventListener('click', () => void mutateQuestRun(run.templateId, run.status === 'DONE' ? 'OPEN' : 'DONE'));
+      head.appendChild(btn);
+      card.appendChild(head);
+
+      if (st?.weekDays?.length) {
+        const dots = document.createElement('div');
+        dots.className = 'q-week-dots';
+        for (const wd of st.weekDays) {
+          const cell = document.createElement('div');
+          cell.className = `q-day-dot${wd.completed ? ' is-done' : ''}${wd.isToday ? ' is-today' : ''}`;
+          cell.innerHTML = `<span>${escapeHtml(wd.label)}</span><span>${wd.completed ? '●' : '○'}</span>`;
+          dots.appendChild(cell);
+        }
+        card.appendChild(dots);
+      }
+      sec.appendChild(card);
+    }
+    frag.appendChild(sec);
+  }
+
+  el.questsBody.appendChild(frag);
+}
+
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+async function mutateQuestRun(templateId, status) {
+  if (!state.activeSlug) return;
+  tapHaptic('LIGHT');
+  try {
+    await apiFetch(`/boards/${encodeURIComponent(state.activeSlug)}/quests/runs/${encodeURIComponent(templateId)}/toggle`, {
+      method: 'PATCH',
+      body: JSON.stringify({ dateKey: state.questDateKey || todayLocalDateKey(), status }),
+    });
+    await loadQuestDay(state.activeSlug, state.questDateKey);
+  } catch (err) {
+    showToast(`⚠️ ${err.message}`);
+  }
+}
+
+async function mutateQuestStep(runId, stepId, patch) {
+  if (!state.activeSlug) return;
+  tapHaptic('LIGHT');
+  try {
+    await apiFetch(
+      `/boards/${encodeURIComponent(state.activeSlug)}/quests/runs/${encodeURIComponent(runId)}/steps/${encodeURIComponent(stepId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    );
+    await loadQuestDay(state.activeSlug, state.questDateKey);
+  } catch (err) {
+    showToast(`⚠️ ${err.message}`);
+  }
+}
+
+function syncCreateQuestKindFields() {
+  const k = el.newQuestKindSelect?.value || 'ROUTINE';
+  el.qRoutineFields?.classList.toggle('hidden', k !== 'ROUTINE');
+  el.qChecklistField?.classList.toggle('hidden', k !== 'CHECKLIST');
+  el.qHabitField?.classList.toggle('hidden', k !== 'HABIT_TREND');
+}
+
+function openCreateQuestModal() {
+  if (!el.createQuestModal) return;
+  el.newQuestTitleInput.value = '';
+  el.newQuestStepsInput.value = '';
+  el.newQuestKindSelect.value = state.questKindFilter === 'ALL' ? 'ROUTINE' : state.questKindFilter;
+  syncCreateQuestKindFields();
+  el.createQuestModal.classList.remove('hidden');
+  setTimeout(() => el.newQuestTitleInput?.focus(), 30);
+}
+
+function closeCreateQuestModal() {
+  el.createQuestModal?.classList.add('hidden');
+}
+
+async function submitCreateQuest() {
+  const title = (el.newQuestTitleInput?.value || '').trim();
+  if (!title || !state.activeSlug) {
+    showToast('⚠️ Введите название квеста');
+    return;
+  }
+  const kind = el.newQuestKindSelect?.value || 'ROUTINE';
+  const payload = { kind, title };
+  if (kind === 'ROUTINE') {
+    payload.daySlot = el.newQuestSlotSelect?.value || 'MORNING';
+    payload.scheduledTime = el.newQuestTimeInput?.value || null;
+    payload.icon = '⏰';
+  } else if (kind === 'CHECKLIST') {
+    const lines = (el.newQuestStepsInput?.value || '').split('\n').map((s) => s.trim()).filter(Boolean);
+    payload.stepsConfig = (lines.length ? lines : ['Шаг 1']).map((t, i) => ({ id: `step-${i + 1}`, title: t, sortOrder: i }));
+    payload.icon = '✅';
+  } else {
+    payload.weeklyTargetDays = Math.max(1, Math.min(7, Number(el.newQuestTargetInput?.value || 5)));
+    payload.icon = '📈';
+  }
+  try {
+    await apiFetch(`/boards/${encodeURIComponent(state.activeSlug)}/quests/templates`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    closeCreateQuestModal();
+    showToast(`🎯 Квест «${title}» создан`);
+    await loadQuestDay(state.activeSlug, state.questDateKey);
+  } catch (err) {
+    showToast(`⚠️ ${err.message}`);
+  }
+}
+
+el.tabQuestsBtn?.addEventListener('click', () => setSubView('quests'));
+el.tabChatBtn?.addEventListener('click', () => setSubView('chat'));
+el.qPrevDayBtn?.addEventListener('click', () => state.activeSlug && void loadQuestDay(state.activeSlug, shiftDateKey(state.questDateKey, -1)));
+el.qTodayBtn?.addEventListener('click', () => state.activeSlug && void loadQuestDay(state.activeSlug, todayLocalDateKey()));
+el.qNextDayBtn?.addEventListener('click', () => state.activeSlug && void loadQuestDay(state.activeSlug, shiftDateKey(state.questDateKey, 1)));
+el.qSyncTasksBtn?.addEventListener('click', async () => {
+  if (!state.activeSlug) return;
+  try {
+    const data = await apiFetch(
+      `/boards/${encodeURIComponent(state.activeSlug)}/quests/tasks/sync?date=${encodeURIComponent(state.questDateKey || todayLocalDateKey())}`,
+      { method: 'POST', body: '{}' },
+    );
+    state.questBundle = data;
+    renderQuestsStage();
+    showToast('🔗 Статусы Lemon Tasks обновлены');
+  } catch (err) {
+    showToast(`⚠️ ${err.message}`);
+  }
+});
+el.qAddBtn?.addEventListener('click', openCreateQuestModal);
+el.createQuestClose?.addEventListener('click', closeCreateQuestModal);
+el.createQuestCancelBtn?.addEventListener('click', closeCreateQuestModal);
+el.createQuestSubmitBtn?.addEventListener('click', submitCreateQuest);
+el.newQuestKindSelect?.addEventListener('change', syncCreateQuestKindFields);
+el.qFilterPills?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-q-filter]');
+  if (!btn) return;
+  state.questKindFilter = btn.dataset.qFilter || 'ALL';
+  el.qFilterPills.querySelectorAll('.f-pill').forEach((p) => p.classList.toggle('is-active', p === btn));
+  renderQuestsStage();
+});
 
 applyTheme();
 renderHeader();

@@ -271,6 +271,18 @@
 
     <button
       type="button"
+      class="cartoon-pill-btn shrink-0 rounded-xl px-2 py-1.5 text-xs font-bold"
+      [class.cartoon-pill-btn--active]="questsOnly()"
+      [attr.aria-pressed]="questsOnly()"
+      title="Только доски квестов"
+      aria-label="Только доски квестов"
+      (click)="questsOnlyToggle.emit()"
+    >
+      🎯
+    </button>
+
+    <button
+      type="button"
       class="cartoon-pill-btn shrink-0 rounded-xl px-2.5 py-1.5 text-xs font-bold"
       [class.cartoon-pill-btn--active]="favoritesOnly()"
       [attr.aria-pressed]="favoritesOnly()"
@@ -453,6 +465,52 @@
       }
 
       <div class="space-y-2 rounded-xl border p-2" style="border-color: var(--tc-divider)">
+        <div class="space-y-1">
+          <span class="chat-muted block text-[10px] font-bold uppercase tracking-wider">Режим доски</span>
+          <div class="grid grid-cols-2 gap-1" role="radiogroup" aria-label="Режим доски">
+            <button
+              type="button"
+              role="radio"
+              [attr.aria-checked]="boardDraftMode() === 'SIMPLE'"
+              class="folder-pill rounded-lg px-2 py-1 text-[10.5px] font-bold"
+              [class.folder-pill--active]="boardDraftMode() === 'SIMPLE'"
+              (click)="selectDraftBoardMode('SIMPLE')"
+            >
+              🧩 Простая
+            </button>
+            <button
+              type="button"
+              role="radio"
+              [attr.aria-checked]="boardDraftMode() === 'QUESTS'"
+              class="folder-pill rounded-lg px-2 py-1 text-[10.5px] font-bold"
+              [class.folder-pill--active]="boardDraftMode() === 'QUESTS'"
+              (click)="selectDraftBoardMode('QUESTS')"
+            >
+              🎯 Квесты
+            </button>
+            <button
+              type="button"
+              role="radio"
+              [attr.aria-checked]="boardDraftMode() === 'DIARY'"
+              class="folder-pill rounded-lg px-2 py-1 text-[10.5px] font-bold"
+              [class.folder-pill--active]="boardDraftMode() === 'DIARY'"
+              (click)="selectDraftBoardMode('DIARY')"
+            >
+              📓 Дневник
+            </button>
+            <button
+              type="button"
+              role="radio"
+              [attr.aria-checked]="boardDraftMode() === 'HORIZONTAL_TIMELINE'"
+              class="folder-pill rounded-lg px-2 py-1 text-[10.5px] font-bold"
+              [class.folder-pill--active]="boardDraftMode() === 'HORIZONTAL_TIMELINE'"
+              (click)="selectDraftBoardMode('HORIZONTAL_TIMELINE')"
+            >
+              🌍 Земля
+            </button>
+          </div>
+        </div>
+
         <div class="space-y-1">
           <span class="chat-muted block text-[10px] font-bold uppercase tracking-wider">Доступ к доске</span>
           <div class="grid grid-cols-2 gap-1" role="radiogroup" aria-label="Доступ к доске">
@@ -708,6 +766,25 @@
               <!-- Row 3: Telemetry (Messages, Members, Pinned) + Folders + Hover Actions -->
               <div class="flex items-center justify-between gap-1 pt-0.5">
                 <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+                  @if (isQuestsBoard(board)) {
+                    @let qChip = questsStore.getBoardSummary(board.slug);
+                    <span
+                      class="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none"
+                      style="background: var(--tc-warning-soft); color: var(--tc-warning); border: 1px solid var(--tc-warning-border)"
+                      title="Режим Lemon Quests"
+                    >
+                      🎯 {{ qChip ? (qChip.overallPercent + '%') : 'Квесты' }}
+                    </span>
+                    @if (qChip && qChip.needsReview > 0) {
+                      <span
+                        class="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none"
+                        style="background: var(--tc-accent-soft); color: var(--tc-accent)"
+                        title="Ожидают проверки от агентов"
+                      >
+                        🤖 {{ qChip.needsReview }}
+                      </span>
+                    }
+                  }
                   <span
                     class="board-count-badge inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none"
                     title="Сообщений в доске"

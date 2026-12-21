@@ -18,13 +18,23 @@ import {
   CreateNoteCommentInput,
   CreateNoteLikeInput,
   CreateNoteInput,
+  CreateQuestTemplateInput,
+  CreateTaskFromQuestInput,
+  LinkQuestToTaskInput,
+  QuestDailyRunView,
+  QuestDayBundleView,
+  QuestStepRunView,
+  QuestTemplateView,
   ToggleCommentReactionInput,
+  ToggleQuestRunInput,
   TransferNoteInput,
   TransferNoteResult,
   UpdateBoardFolderInput,
   UpdateBoardInput,
   UpdateNoteCommentInput,
   UpdateNoteInput,
+  UpdateQuestStepRunInput,
+  UpdateQuestTemplateInput,
 } from '@lemon/boards-sdk';
 import { EnvironmentService } from './environment.service';
 
@@ -271,6 +281,149 @@ export class BoardsChatApiService {
 
   listActors(): Promise<BoardActor[]> {
     return this.request<BoardActor[]>('GET', '/actors');
+  }
+
+  /* ─────────────────────────── Lemon Quests API ────────────────────────── */
+
+  getQuestDay(
+    slug: string,
+    dateKey?: string,
+    checkTasks = false,
+  ): Promise<QuestDayBundleView> {
+    let params = new HttpParams();
+    if (dateKey) params = params.set('date', dateKey);
+    if (checkTasks) params = params.set('checkTasks', 'true');
+    return this.request<QuestDayBundleView>(
+      'GET',
+      `/boards/${encodeURIComponent(slug)}/quests/day`,
+      undefined,
+      params,
+    );
+  }
+
+  createQuestTemplate(slug: string, input: CreateQuestTemplateInput): Promise<QuestTemplateView> {
+    return this.request<QuestTemplateView>(
+      'POST',
+      `/boards/${encodeURIComponent(slug)}/quests/templates`,
+      input,
+    );
+  }
+
+  updateQuestTemplate(
+    slug: string,
+    templateId: string,
+    input: UpdateQuestTemplateInput,
+  ): Promise<QuestTemplateView> {
+    return this.request<QuestTemplateView>(
+      'PATCH',
+      `/boards/${encodeURIComponent(slug)}/quests/templates/${encodeURIComponent(templateId)}`,
+      input,
+    );
+  }
+
+  deleteQuestTemplate(slug: string, templateId: string): Promise<{ deleted: boolean }> {
+    return this.request<{ deleted: boolean }>(
+      'DELETE',
+      `/boards/${encodeURIComponent(slug)}/quests/templates/${encodeURIComponent(templateId)}`,
+    );
+  }
+
+  applyQuestStarterPreset(slug: string, dateKey?: string): Promise<QuestDayBundleView> {
+    let params = new HttpParams();
+    if (dateKey) params = params.set('date', dateKey);
+    return this.request<QuestDayBundleView>(
+      'POST',
+      `/boards/${encodeURIComponent(slug)}/quests/preset/starter`,
+      {},
+      params,
+    );
+  }
+
+  toggleQuestRun(
+    slug: string,
+    templateId: string,
+    input: ToggleQuestRunInput,
+  ): Promise<QuestDailyRunView> {
+    return this.request<QuestDailyRunView>(
+      'PATCH',
+      `/boards/${encodeURIComponent(slug)}/quests/runs/${encodeURIComponent(templateId)}/toggle`,
+      input,
+    );
+  }
+
+  updateQuestStepRun(
+    slug: string,
+    runId: string,
+    stepId: string,
+    input: UpdateQuestStepRunInput,
+  ): Promise<QuestStepRunView> {
+    return this.request<QuestStepRunView>(
+      'PATCH',
+      `/boards/${encodeURIComponent(slug)}/quests/runs/${encodeURIComponent(runId)}/steps/${encodeURIComponent(stepId)}`,
+      input,
+    );
+  }
+
+  publishQuestRunToNote(
+    slug: string,
+    runId: string,
+  ): Promise<{ noteId: string; run: QuestDailyRunView }> {
+    return this.request<{ noteId: string; run: QuestDailyRunView }>(
+      'POST',
+      `/boards/${encodeURIComponent(slug)}/quests/runs/${encodeURIComponent(runId)}/publish-note`,
+      {},
+    );
+  }
+
+  syncQuestTasks(slug: string, dateKey?: string): Promise<QuestDayBundleView> {
+    let params = new HttpParams();
+    if (dateKey) params = params.set('date', dateKey);
+    return this.request<QuestDayBundleView>(
+      'POST',
+      `/boards/${encodeURIComponent(slug)}/quests/tasks/sync`,
+      {},
+      params,
+    );
+  }
+
+  listTasksBridgeBoards(): Promise<{ reachable: boolean; boards: Array<{ id: string; title: string; keyPrefix?: string }> }> {
+    return this.request('GET', '/quests/tasks-bridge/boards');
+  }
+
+  searchTasksBridge(
+    search?: string,
+    boardId?: string,
+  ): Promise<{
+    reachable: boolean;
+    tasks: Array<{
+      id: string;
+      key: string;
+      boardId: string;
+      title: string;
+      status: string;
+      todoItems?: Array<{ id: string; title: string; completed: boolean; itemStatus?: string }>;
+    }>;
+  }> {
+    let params = new HttpParams();
+    if (search?.trim()) params = params.set('search', search.trim());
+    if (boardId?.trim()) params = params.set('boardId', boardId.trim());
+    return this.request('GET', '/quests/tasks-bridge/search', undefined, params);
+  }
+
+  linkQuestToTask(slug: string, input: LinkQuestToTaskInput): Promise<QuestTemplateView> {
+    return this.request<QuestTemplateView>(
+      'POST',
+      `/boards/${encodeURIComponent(slug)}/quests/tasks/link`,
+      input,
+    );
+  }
+
+  createAndLinkQuestTask(slug: string, input: CreateTaskFromQuestInput): Promise<QuestTemplateView> {
+    return this.request<QuestTemplateView>(
+      'POST',
+      `/boards/${encodeURIComponent(slug)}/quests/tasks/create`,
+      input,
+    );
   }
 
   async uploadMedia(file: File): Promise<BoardNoteMedia> {

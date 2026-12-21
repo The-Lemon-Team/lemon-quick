@@ -15,6 +15,7 @@ import {
 } from '@lemon/boards-sdk';
 import { ChatAttachment, ChatComposerActor, ChatMessage, ChatSendEvent } from '@lemon/universe-ui';
 import { BoardsChatApiService } from './boards-chat-api.service';
+import { isQuestsCapableBoard } from './board-logo.utils';
 import {
   BoardFolderFilter,
   LightboxImage,
@@ -160,6 +161,7 @@ export class ChatWorkspaceStore implements OnDestroy {
 
   readonly boardSearch = signal('');
   readonly favoritesOnly = signal(false);
+  readonly questsOnly = signal(false);
   readonly messageSearch = signal('');
   readonly pinnedOnly = signal(false);
   readonly activeTag = signal<string | null>(null);
@@ -234,6 +236,7 @@ export class ChatWorkspaceStore implements OnDestroy {
   readonly filteredBoards = computed<BoardView[]>(() => {
     const query = this.boardSearch().trim().toLowerCase();
     const favOnly = this.favoritesOnly();
+    const questsOnly = this.questsOnly();
     const folderFilter = this.selectedFolderId();
     const deltasOnly = this.updates.deltasOnlyFilter();
     const deltasMap = this.updates.boardDeltas();
@@ -245,6 +248,7 @@ export class ChatWorkspaceStore implements OnDestroy {
         return false;
       }
       if (favOnly && !board.isFavorite) return false;
+      if (questsOnly && !isQuestsCapableBoard(board)) return false;
       if (!query) return true;
       const folderNames = (board.folders ?? []).map((f) => f.name).join(' ').toLowerCase();
       return (

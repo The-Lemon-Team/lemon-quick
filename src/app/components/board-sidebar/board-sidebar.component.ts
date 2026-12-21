@@ -5,6 +5,7 @@ import {
   BOARD_LOGO_ICON_PRESETS,
   BoardFolderRef,
   BoardFolderView,
+  BoardMode,
   BoardPrivacy,
   BoardView,
   CreateBoardFolderInput,
@@ -13,6 +14,7 @@ import {
 } from '@lemon/boards-sdk';
 import { ThemeMode, ThemePaletteId } from '@lemon/themes';
 import {
+  isQuestsCapableBoard,
   resolveBoardAccent,
   resolveBoardLogoIcon,
   resolveBoardLogoUrl,
@@ -22,6 +24,7 @@ import { BoardsChatApiService } from '../../core/boards-chat-api.service';
 import { BoardFolderFilter, BoardDeltaEntry, ServerEnvKey, ServerEnvOption } from '../../core/chat-types';
 import { ChatWorkspaceStore, getBoardFolderIds } from '../../core/chat-workspace.store';
 import { EnvironmentService } from '../../core/environment.service';
+import { QuestWorkspaceStore } from '../../core/quest-workspace.store';
 import { FolderLayoutMode } from '../../core/theme-mode.service';
 import { UpdatesDeltaService } from '../../core/updates-delta.service';
 
@@ -36,6 +39,7 @@ export class BoardSidebarComponent {
   private readonly api = inject(BoardsChatApiService);
   private readonly store = inject(ChatWorkspaceStore);
   readonly updates = inject(UpdatesDeltaService);
+  readonly questsStore = inject(QuestWorkspaceStore);
 
   readonly boards = input<BoardView[]>([]);
   readonly totalBoardsCount = input(0);
@@ -49,6 +53,7 @@ export class BoardSidebarComponent {
   readonly activeSlug = input<string | null>(null);
   readonly search = input('');
   readonly favoritesOnly = input(false);
+  readonly questsOnly = input(false);
   readonly loading = input(false);
   readonly envKey = input<ServerEnvKey>('proxy');
   readonly envOptions = input<readonly ServerEnvOption[]>([]);
@@ -64,6 +69,7 @@ export class BoardSidebarComponent {
   readonly toggleFavorite = output<BoardView>();
   readonly searchChange = output<string>();
   readonly favoritesOnlyToggle = output<void>();
+  readonly questsOnlyToggle = output<void>();
   readonly envChange = output<ServerEnvKey>();
   readonly reload = output<void>();
   readonly togglePalette = output<void>();
@@ -96,6 +102,7 @@ export class BoardSidebarComponent {
   readonly boardCreatorOpen = signal(false);
   readonly boardDraftTitle = signal('');
   readonly boardDraftDescription = signal('');
+  readonly boardDraftMode = signal<BoardMode>('SIMPLE');
   readonly boardDraftPrivacy = signal<BoardPrivacy>('PRIVATE');
   readonly boardDraftAllowAgents = signal(true);
   readonly boardDraftFolderIds = signal<string[]>([]);
@@ -175,6 +182,10 @@ export class BoardSidebarComponent {
 
   boardModeLabel(board: BoardView): string {
     return resolveBoardModeLabel(board);
+  }
+
+  isQuestsBoard(board: BoardView): boolean {
+    return isQuestsCapableBoard(board);
   }
 
   boardAccent(board: BoardView): string {
@@ -320,16 +331,25 @@ export class BoardSidebarComponent {
   openCreateBoard(): void {
     this.boardDraftTitle.set('');
     this.boardDraftDescription.set('');
+    this.boardDraftMode.set(this.questsOnly() ? 'QUESTS' : 'SIMPLE');
     this.boardDraftPrivacy.set('PRIVATE');
     this.boardDraftAllowAgents.set(true);
-    this.boardDraftIcon.set('');
+    this.boardDraftIcon.set(this.questsOnly() ? '🎯' : '');
     this.boardDraftLogoUrl.set(null);
-    this.boardDraftAccent.set('#7c3aed');
+    this.boardDraftAccent.set(this.questsOnly() ? '#f59e0b' : '#7c3aed');
     const currentFolder = this.selectedFolderId();
     this.boardDraftFolderIds.set(
       currentFolder !== 'ALL' && currentFolder !== '__none__' ? [currentFolder] : [],
     );
     this.boardCreatorOpen.set(true);
+  }
+
+  selectDraftBoardMode(mode: BoardMode): void {
+    this.boardDraftMode.set(mode);
+    if (mode === 'QUESTS') {
+      if (!this.boardDraftIcon().trim()) this.boardDraftIcon.set('🎯');
+      if (this.boardDraftAccent() === '#7c3aed') this.boardDraftAccent.set('#f59e0b');
+    }
   }
 
   closeCreateBoard(): void {
@@ -379,7 +399,7 @@ export class BoardSidebarComponent {
     this.createBoard.emit({
       title,
       description: this.boardDraftDescription().trim() || undefined,
-      boardMode: 'SIMPLE',
+      boardMode: this.boardDraftMode(),
       privacy: this.boardDraftPrivacy(),
       allowAgents: this.boardDraftAllowAgents(),
       folderId: folderIds[0] ?? null,

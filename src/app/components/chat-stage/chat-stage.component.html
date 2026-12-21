@@ -195,7 +195,37 @@
 
     <!-- Clean Right Controls + Overflow Menu -->
     <div class="flex shrink-0 items-center gap-1">
-      @if (activeBoard(); as b) {
+      @if (activeBoard() && (isQuestBoard() || stageView() === 'quests')) {
+        <div
+          class="theme-switch-group inline-flex shrink-0 items-center rounded-xl p-0.5"
+          role="tablist"
+          aria-label="Режим экрана доски"
+        >
+          <button
+            type="button"
+            role="tab"
+            class="theme-switch-btn rounded-lg px-2 py-1 text-[10.5px] font-extrabold"
+            [class.theme-switch-btn--active]="stageView() === 'quests'"
+            [attr.aria-selected]="stageView() === 'quests'"
+            title="Квесты дня"
+            (click)="setStageView('quests')"
+          >
+            🎯@if (!compact() && !mobileMode()) { Квесты }
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="theme-switch-btn rounded-lg px-2 py-1 text-[10.5px] font-extrabold"
+            [class.theme-switch-btn--active]="stageView() === 'chat'"
+            [attr.aria-selected]="stageView() === 'chat'"
+            title="Чат и заметки доски"
+            (click)="setStageView('chat')"
+          >
+            💬@if (!compact() && !mobileMode()) { Чат }
+          </button>
+        </div>
+      }
+      @if (!mobileMode() && activeBoard(); as b) {
         <button
           type="button"
           class="cartoon-pill-btn shrink-0 rounded-xl px-2 py-1 text-[11px] font-bold"
@@ -207,15 +237,17 @@
           {{ linkCopied() ? '✓' : '🔗' }}
         </button>
       }
-      <button
-        type="button"
-        class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
-        [class.cartoon-pill-btn--active]="pinnedOnly()"
-        [title]="pinnedOnly() ? 'Показать все сообщения' : 'Только закреплённые'"
-        (click)="togglePinnedOnly.emit()"
-      >
-        📌 {{ pinnedCount() }}
-      </button>
+      @if (stageView() === 'chat') {
+        <button
+          type="button"
+          class="cartoon-pill-btn rounded-xl px-2 py-1 text-[11px] font-bold"
+          [class.cartoon-pill-btn--active]="pinnedOnly()"
+          [title]="pinnedOnly() ? 'Показать все сообщения' : 'Только закреплённые'"
+          (click)="togglePinnedOnly.emit()"
+        >
+          📌 {{ pinnedCount() }}
+        </button>
+      }
 
       @if (compact() && (showPinButton() || !mobileMode())) {
         <button
@@ -286,6 +318,14 @@
           >
             <span>🔗</span>
             <span>Скопировать ссылку на board</span>
+          </button>
+          <button
+            type="button"
+            class="header-menu-item flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-bold"
+            (click)="setStageView(stageView() === 'quests' ? 'chat' : 'quests'); closeMenu()"
+          >
+            <span>{{ stageView() === 'quests' ? '💬' : '🎯' }}</span>
+            <span>{{ stageView() === 'quests' ? 'Переключить на чат доски' : 'Открыть экран квестов' }}</span>
           </button>
           <button
             type="button"
@@ -378,6 +418,16 @@
     }
   </header>
 
+  @if (stageView() === 'quests' && activeBoard()) {
+    <app-quick-quests-stage
+      class="flex min-h-0 flex-1 flex-col overflow-hidden"
+      [compact]="compact()"
+      [mobileMode]="mobileMode()"
+      [boardWebUrl]="activeBoardWebUrl()"
+      (notePublished)="refresh.emit()"
+      (switchToChat)="setStageView('chat')"
+    />
+  } @else {
   <!-- Single Boards Tabs Bar (LQ-5) -->
   @if (activeBoard() && simpleBoards().length > 0) {
     <div class="chat-subbar flex items-center gap-1.5 px-3 py-1" role="tablist" aria-label="Single Boards">
@@ -1068,4 +1118,5 @@
     />
     </div>
   </footer>
+  }
 </section>

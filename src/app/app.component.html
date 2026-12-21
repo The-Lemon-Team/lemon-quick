@@ -28,6 +28,7 @@
           [activeSlug]="store.activeBoard()?.slug ?? null"
           [search]="store.boardSearch()"
           [favoritesOnly]="store.favoritesOnly()"
+          [questsOnly]="store.questsOnly()"
           [loading]="store.loadingBoards()"
           [envKey]="env.activeKey()"
           [envOptions]="env.options"
@@ -42,6 +43,7 @@
           (toggleFavorite)="store.toggleFavoriteBoard($event)"
           (searchChange)="store.boardSearch.set($event)"
           (favoritesOnlyToggle)="store.favoritesOnly.set(!store.favoritesOnly())"
+          (questsOnlyToggle)="store.questsOnly.set(!store.questsOnly())"
           (envChange)="onEnvChange($event)"
           (reload)="store.reloadAll()"
           (togglePalette)="themeMode.togglePalette()"
@@ -170,7 +172,7 @@
         [disabled]="!store.activeBoard()"
         (click)="setMobileView('chat')"
       >
-        <span class="text-base leading-none" aria-hidden="true">💬</span>
+        <span class="text-base leading-none" aria-hidden="true">{{ store.activeBoard()?.boardMode === 'QUESTS' ? '🎯' : '💬' }}</span>
         <span class="max-w-[140px] truncate">{{ store.activeBoard()?.title || 'Чат' }}</span>
       </button>
     </nav>

@@ -1,0 +1,1018 @@
+<div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+  <!-- Day Navigator + Summary HUD -->
+  <div class="chat-subbar flex flex-col gap-2 px-3 py-2">
+    <div class="flex items-center justify-between gap-1.5">
+      <!-- Date Stepper -->
+      <div class="flex items-center gap-1">
+        <button
+          type="button"
+          class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs font-extrabold"
+          title="Предыдущий день"
+          aria-label="Предыдущий день"
+          (click)="quests.shiftDate(-1)"
+        >
+          ‹
+        </button>
+        <button
+          type="button"
+          class="cartoon-pill-btn rounded-xl px-2.5 py-1 text-[11.5px] font-extrabold"
+          [class.cartoon-pill-btn--active]="quests.isToday()"
+          title="Вернуться на сегодня"
+          (click)="quests.goToday()"
+        >
+          📅 {{ formattedDateLabel() }}
+        </button>
+        <button
+          type="button"
+          class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs font-extrabold"
+          title="Следующий день"
+          aria-label="Следующий день"
+          (click)="quests.shiftDate(1)"
+        >
+          ›
+        </button>
+      </div>
+
+      <!-- Quick Actions -->
+      <div class="flex items-center gap-1">
+        @if (quests.hasAnyQuests()) {
+          <button
+            type="button"
+            class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs"
+            [disabled]="quests.syncingTasks()"
+            title="Синхронизировать статусы Lemon Tasks"
+            aria-label="Синхронизировать Lemon Tasks"
+            (click)="quests.syncTasks()"
+          >
+            {{ quests.syncingTasks() ? '⏳' : '🔗' }}
+          </button>
+        }
+        <button
+          type="button"
+          class="cartoon-icon-btn h-7 w-7 rounded-xl text-xs"
+          [disabled]="quests.loading()"
+          title="Обновить квесты дня"
+          aria-label="Обновить квесты дня"
+          (click)="quests.refresh()"
+        >
+          {{ quests.loading() ? '⏳' : '↻' }}
+        </button>
+        <button
+          type="button"
+          class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-2.5 py-1 text-[11px] font-extrabold"
+          title="Создать новый квест"
+          (click)="openCreateModal()"
+        >
+          ＋ Квест
+        </button>
+      </div>
+    </div>
+
+    <!-- Overall Day Progress + Kind Filter Chips -->
+    @if (quests.bundle(); as day) {
+      <div class="space-y-1.5">
+        <div class="flex items-center gap-2">
+          <div class="h-2 min-w-0 flex-1 overflow-hidden rounded-full" style="background: var(--tc-tile-muted)">
+            <div
+              class="h-full rounded-full transition-all duration-300"
+              [style.width.%]="day.summary.overallPercent"
+              [style.background]="day.summary.overallPercent === 100 ? 'var(--tc-success)' : 'linear-gradient(90deg, #f59e0b, var(--tc-accent))'"
+            ></div>
+          </div>
+          <span class="shrink-0 text-[11px] font-extrabold tabular-nums">
+            {{ day.summary.overallPercent }}%
+          </span>
+          @if (day.summary.checklistNeedsReview > 0) {
+            <span
+              class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold"
+              style="background: var(--tc-warning-soft); color: var(--tc-warning); border: 1px solid var(--tc-warning-border)"
+              title="Шаги от ИИ-агентов, ожидающие подтверждения"
+            >
+              🤖 {{ day.summary.checklistNeedsReview }} провер.
+            </span>
+          }
+        </div>
+
+        <div class="no-scrollbar flex items-center gap-1 overflow-x-auto" role="tablist" aria-label="Фильтр квестов">
+          <button
+            type="button"
+            role="tab"
+            class="quick-tag-chip shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold"
+            [class.quick-tag-chip--active]="quests.kindFilter() === 'ALL'"
+            (click)="quests.kindFilter.set('ALL')"
+          >
+            🎯 Все ({{ quests.totalQuestsCount() }})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="quick-tag-chip shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold"
+            [class.quick-tag-chip--active]="quests.kindFilter() === 'ROUTINE'"
+            (click)="quests.kindFilter.set('ROUTINE')"
+          >
+            ⏰ Рутина {{ day.summary.routineCompleted }}/{{ day.summary.routineTotal }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="quick-tag-chip shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold"
+            [class.quick-tag-chip--active]="quests.kindFilter() === 'CHECKLIST'"
+            (click)="quests.kindFilter.set('CHECKLIST')"
+          >
+            ✅ Чеклисты {{ day.summary.checklistStepsCompleted }}/{{ day.summary.checklistStepsTotal }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="quick-tag-chip shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold"
+            [class.quick-tag-chip--active]="quests.kindFilter() === 'HABIT_TREND'"
+            (click)="quests.kindFilter.set('HABIT_TREND')"
+          >
+            📈 Привычки {{ day.summary.habitCompletedToday }}/{{ day.summary.habitTotal }}
+          </button>
+        </div>
+      </div>
+    }
+  </div>
+
+  <!-- Inline Error / Notice Banner -->
+  @if (quests.error(); as qErr) {
+    <div
+      class="mx-3 mt-2 flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-[11px] font-bold"
+      style="background: var(--tc-danger-soft); color: var(--tc-danger); border: 1px solid var(--tc-danger-border)"
+    >
+      <span class="truncate">⚠️ {{ qErr }}</span>
+      <button type="button" class="shrink-0 opacity-75 hover:opacity-100" (click)="quests.error.set(null)">✕</button>
+    </div>
+  } @else {
+    @if (quests.notice(); as qNotice) {
+      <div
+        class="mx-3 mt-2 flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-[11px] font-bold"
+        style="background: var(--tc-success-soft); color: var(--tc-success); border: 1px solid var(--tc-success-border)"
+      >
+        <span class="truncate">✨ {{ qNotice }}</span>
+        <button type="button" class="shrink-0 opacity-75 hover:opacity-100" (click)="quests.notice.set(null)">✕</button>
+      </div>
+    }
+  }
+
+  <!-- Scrollable Quests Workspace -->
+  <div class="scroll-thin chat-feed-surface min-h-0 flex-1 overflow-y-auto px-3 py-3" [class.pb-safe-composer]="mobileMode()">
+    <div class="mx-auto flex w-full max-w-[920px] min-w-0 flex-col gap-3.5">
+      @if (quests.loading() && !quests.bundle()) {
+        <div class="chat-muted py-12 text-center text-xs font-semibold">
+          ⏳ Загружаем квесты дня…
+        </div>
+      } @else if (!quests.hasAnyQuests()) {
+        <!-- Empty Quest Board Onboarding -->
+        <div
+          class="mx-auto my-6 flex max-w-md flex-col items-center gap-3 rounded-2xl p-6 text-center"
+          style="background: var(--tc-tile-bg); border: 1px solid var(--tc-tile-border); box-shadow: var(--tc-tile-shadow)"
+        >
+          <div class="text-4xl">🎯</div>
+          <div class="space-y-1">
+            <h3 class="font-display text-base font-extrabold">Квесты дня пока пусты</h3>
+            <p class="chat-muted text-xs leading-relaxed">
+              Добавьте рутинные дела, живой чеклист (например, топики Predictor 1…11) или трекер привычек — или разверните готовый стартовый набор в один клик.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-3.5 py-2 text-xs font-extrabold"
+              [disabled]="quests.seedingPreset()"
+              (click)="quests.applyStarterPreset()"
+            >
+              {{ quests.seedingPreset() ? '⏳ Создаём…' : '✨ Загрузить стартовый набор' }}
+            </button>
+            <button
+              type="button"
+              class="cartoon-pill-btn rounded-xl px-3.5 py-2 text-xs font-bold"
+              (click)="openCreateModal()"
+            >
+              ＋ Создать вручную
+            </button>
+          </div>
+        </div>
+      } @else if (filteredEmpty()) {
+        <div class="chat-muted py-10 text-center text-xs">
+          <div class="mb-1 text-2xl">🫧</div>
+          Квестов выбранного типа пока нет.
+          <div class="mt-2">
+            <button type="button" class="cartoon-pill-btn rounded-xl px-3 py-1 text-xs font-bold" (click)="openCreateModal()">
+              ＋ Добавить
+            </button>
+          </div>
+        </div>
+      } @else {
+        <!-- ══════════ 1. CHECKLISTS (Live checklists & AI-delegatable steps) ══════════ -->
+        @if (showChecklists()) {
+          <section class="space-y-2" aria-label="Живые чеклисты">
+            <div class="flex items-center justify-between px-0.5">
+              <h3 class="font-display flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider opacity-85">
+                <span>✅</span>
+                <span>Живые чеклисты</span>
+              </h3>
+              <button
+                type="button"
+                class="folder-pill rounded-lg px-2 py-0.5 text-[10px] font-bold"
+                (click)="openCreateModal('CHECKLIST')"
+              >
+                ＋ Чеклист
+              </button>
+            </div>
+
+            @for (run of quests.bundle()!.checklists; track run.id) {
+              @let collapsed = isChecklistCollapsed(run.id);
+              <article
+                class="overflow-hidden rounded-2xl"
+                style="background: var(--tc-tile-bg); border: 1px solid var(--tc-tile-border); box-shadow: var(--tc-tile-shadow)"
+              >
+                <!-- Checklist Card Header (2-row responsive layout so full title never clips) -->
+                <div
+                  class="flex cursor-pointer flex-col gap-2 px-3 py-2.5"
+                  (click)="toggleChecklistCollapse(run.id)"
+                >
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex min-w-0 flex-1 items-start gap-2.5">
+                      <span
+                        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-base"
+                        [style.background]="(run.template.accentColor || '#7c3aed') + '22'"
+                        [style.border]="'1px solid ' + (run.template.accentColor || '#7c3aed') + '55'"
+                      >
+                        {{ run.template.icon || '✅' }}
+                      </span>
+                      <div class="min-w-0 flex-1">
+                        <div class="break-words text-[13.5px] font-extrabold leading-snug">
+                          {{ run.template.title }}
+                        </div>
+                        <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                          <span class="font-bold tabular-nums" [style.color]="run.progress.percent === 100 ? 'var(--tc-success)' : null">
+                            {{ run.progress.completed }}/{{ run.progress.total }} ({{ run.progress.percent }}%)
+                          </span>
+                          @if (run.template.taskLink; as tl) {
+                            <span
+                              class="shrink-0 rounded-md px-1.5 py-0.2 text-[9.5px] font-extrabold"
+                              style="background: var(--tc-accent-soft); color: var(--tc-accent)"
+                              [title]="'Lemon Tasks: ' + tl.title + (tl.cachedStatus ? ' (' + tl.cachedStatus + ')' : '')"
+                            >
+                              {{ tl.taskKey }}
+                            </span>
+                          }
+                          @if (run.progress.needsReview > 0) {
+                            <span class="font-extrabold" style="color: var(--tc-warning)">
+                              · 🤖 {{ run.progress.needsReview }} провер.
+                            </span>
+                          }
+                          @if (run.progress.delegated > 0) {
+                            <span class="chat-muted font-semibold">· {{ run.progress.delegated }} у агента</span>
+                          }
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      class="cartoon-icon-btn mt-0.5 h-6 w-6 shrink-0 rounded-lg text-[10px]"
+                      [attr.aria-label]="collapsed ? 'Развернуть шаги' : 'Свернуть шаги'"
+                      (click)="$event.stopPropagation(); toggleChecklistCollapse(run.id)"
+                    >
+                      {{ collapsed ? '▾' : '▴' }}
+                    </button>
+                  </div>
+
+                  <!-- Header Actions Row -->
+                  <div class="flex items-center justify-end gap-1.5" (click)="$event.stopPropagation()">
+                    <button
+                      type="button"
+                      class="cartoon-pill-btn rounded-lg px-2.5 py-1 text-[10.5px] font-bold"
+                      [class.cartoon-pill-btn--active]="!!run.projectedNoteId"
+                      [disabled]="quests.isBusy('pub:' + run.id)"
+                      [title]="run.projectedNoteId ? 'Обновить сводку в ленте доски' : 'Опубликовать сводку в ленту доски'"
+                      (click)="onPublishRun(run, $event)"
+                    >
+                      {{ quests.isBusy('pub:' + run.id) ? '⏳' : (run.projectedNoteId ? '📌 Обн.' : '📌 В ленту') }}
+                    </button>
+                    <button
+                      type="button"
+                      class="cartoon-icon-btn h-6 w-6 rounded-lg text-[10px]"
+                      title="Связать с Lemon Tasks"
+                      aria-label="Связать с Lemon Tasks"
+                      (click)="openTaskModal(run, $event)"
+                    >
+                      🔗
+                    </button>
+                    @if (confirmDeleteId() === run.templateId) {
+                      <button
+                        type="button"
+                        class="rounded-lg px-2 py-0.5 text-[10px] font-extrabold text-white"
+                        style="background: var(--tc-danger)"
+                        (click)="confirmDelete(run, $event)"
+                      >
+                        Удалить?
+                      </button>
+                    } @else {
+                      <button
+                        type="button"
+                        class="cartoon-icon-btn h-6 w-6 rounded-lg text-[10px] opacity-70 hover:opacity-100"
+                        title="Удалить квест"
+                        aria-label="Удалить квест"
+                        (click)="askDelete(run.templateId, $event)"
+                      >
+                        🗑
+                      </button>
+                    }
+                  </div>
+                </div>
+
+                <!-- Slim Progress Bar -->
+                <div class="h-1 w-full" style="background: var(--tc-tile-muted)">
+                  <div
+                    class="h-full transition-all duration-300"
+                    [style.width.%]="run.progress.percent"
+                    [style.background]="run.progress.percent === 100 ? 'var(--tc-success)' : (run.template.accentColor || 'var(--tc-accent)')"
+                  ></div>
+                </div>
+
+                <!-- Checklist Steps List -->
+                @if (!collapsed) {
+                  <div>
+                    @for (step of run.steps; track step.id) {
+                      @let stepBusy = quests.isBusy(run.id + ':' + step.stepId);
+                      @let modeMeta = stepModeBadge(step.executionMode);
+                      <div
+                        class="flex min-h-[44px] cursor-pointer items-start gap-2.5 px-3 py-2.5 transition"
+                        [style.border-top]="!$first ? '1px solid var(--tc-divider)' : null"
+                        [style.background]="step.status === 'NEEDS_REVIEW' ? 'var(--tc-warning-soft)' : null"
+                        (click)="toggleChecklistStep(run, step)"
+                      >
+                        <!-- Checkbox Toggle -->
+                        <button
+                          type="button"
+                          class="mt-[1px] flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] font-extrabold transition"
+                          [disabled]="stepBusy"
+                          [style.background]="step.status === 'DONE' ? 'var(--tc-success)' : 'var(--tc-control-bg)'"
+                          [style.border-color]="step.status === 'DONE' ? 'var(--tc-success)' : step.status === 'NEEDS_REVIEW' ? 'var(--tc-warning)' : 'var(--tc-control-border)'"
+                          [style.color]="step.status === 'DONE' ? '#fff' : 'var(--tc-ink)'"
+                          [attr.aria-label]="step.status === 'DONE' ? 'Снять отметку' : 'Отметить выполненным'"
+                          (click)="$event.stopPropagation(); toggleChecklistStep(run, step)"
+                        >
+                          @if (step.status === 'DONE') {
+                            ✓
+                          } @else if (step.status === 'NEEDS_REVIEW') {
+                            !
+                          }
+                        </button>
+
+                        <!-- Step Content (emoji pinned left, title wraps cleanly beside it) -->
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-start gap-1.5">
+                            @if (step.emoji) {
+                              <span class="shrink-0 text-[13px] leading-[1.35]">{{ step.emoji }}</span>
+                            }
+                            <span
+                              class="min-w-0 flex-1 break-words text-[12.5px] font-semibold leading-[1.35]"
+                              [class.line-through]="step.status === 'DONE'"
+                              [class.opacity-60]="step.status === 'DONE'"
+                            >
+                              {{ step.title }}
+                            </span>
+                          </div>
+
+                          @if (step.predictorReportPresent || step.taskLink) {
+                            <div class="mt-1 flex flex-wrap items-center gap-1">
+                              @if (step.predictorReportPresent) {
+                                <span
+                                  class="rounded-full px-1.5 py-0.2 text-[9.5px] font-bold"
+                                  style="background: var(--tc-success-soft); color: var(--tc-success)"
+                                  title="Свежий отчёт обнаружен в Lemon Predictor"
+                                >
+                                  ● Отчёт
+                                </span>
+                              }
+                              @if (step.taskLink; as stl) {
+                                <span
+                                  class="rounded-md px-1.5 py-0.2 text-[9.5px] font-bold"
+                                  style="background: var(--tc-accent-soft); color: var(--tc-accent)"
+                                >
+                                  {{ stl.taskKey }}
+                                </span>
+                              }
+                            </div>
+                          }
+
+                          @if (step.artifactNote) {
+                            <p class="chat-muted mt-1 break-words text-[10.5px] leading-snug">
+                              📝 {{ step.artifactNote }}
+                            </p>
+                          }
+                        </div>
+
+                        <!-- Step Actions -->
+                        <div class="flex shrink-0 items-center gap-1 pt-[1px]" (click)="$event.stopPropagation()">
+                          @if (step.status === 'NEEDS_REVIEW') {
+                            <button
+                              type="button"
+                              class="rounded-lg px-2 py-1 text-[10px] font-extrabold text-white"
+                              style="background: var(--tc-success)"
+                              [disabled]="stepBusy"
+                              (click)="confirmChecklistStep(run, step, $event)"
+                            >
+                              ✓ Подтв.
+                            </button>
+                          }
+                          <button
+                            type="button"
+                            class="folder-pill rounded-lg px-1.5 py-0.5 text-[10px] font-bold"
+                            [disabled]="stepBusy"
+                            [title]="'Режим: ' + modeMeta.label + ' (нажмите, чтобы переключить)'"
+                            (click)="cycleStepMode(run, step, $event)"
+                          >
+                            {{ modeMeta.icon }}@if (!compact() && !mobileMode()) { {{ modeMeta.label }} }
+                          </button>
+                          @if (step.externalUrl || step.entityRef?.url) {
+                            <button
+                              type="button"
+                              class="cartoon-icon-btn h-6 w-6 rounded-lg text-[10px]"
+                              title="Открыть связанную страницу"
+                              aria-label="Открыть ссылку шага"
+                              (click)="openExternal(step.externalUrl || step.entityRef?.url, $event)"
+                            >
+                              ↗
+                            </button>
+                          }
+                        </div>
+                      </div>
+                    }
+                  </div>
+                }
+              </article>
+            }
+          </section>
+        }
+
+        <!-- ══════════ 2. DAILY ROUTINES (Grouped by Morning / Day / Evening) ══════════ -->
+        @if (showRoutines()) {
+          <section class="space-y-2" aria-label="Рутина дня">
+            <div class="flex items-center justify-between px-0.5">
+              <h3 class="font-display flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider opacity-85">
+                <span>⏰</span>
+                <span>Рутина дня</span>
+              </h3>
+              <button
+                type="button"
+                class="folder-pill rounded-lg px-2 py-0.5 text-[10px] font-bold"
+                (click)="openCreateModal('ROUTINE')"
+              >
+                ＋ Рутина
+              </button>
+            </div>
+
+            <div class="grid gap-2.5" [class]="!compact() && !mobileMode() && routineGroups().length > 1 ? 'grid-cols-2' : 'grid-cols-1'">
+              @for (group of routineGroups(); track group.slot) {
+                <div
+                  class="overflow-hidden rounded-2xl"
+                  style="background: var(--tc-tile-bg); border: 1px solid var(--tc-tile-border); box-shadow: var(--tc-tile-shadow)"
+                >
+                  <div class="flex items-center justify-between px-3 py-2" style="background: var(--tc-tile-subtle); border-bottom: 1px solid var(--tc-divider)">
+                    <span class="text-xs font-extrabold">{{ group.icon }} {{ group.label }}</span>
+                    <span class="chat-muted text-[10.5px] font-bold tabular-nums">
+                      {{ group.doneCount }}/{{ group.runs.length }}
+                    </span>
+                  </div>
+
+                  <div>
+                    @for (run of group.runs; track run.id) {
+                      @let busy = quests.isBusy(run.templateId);
+                      <div
+                        class="group flex min-h-[44px] cursor-pointer items-start gap-2.5 px-3 py-2.5 transition hover:bg-black/5"
+                        [style.border-top]="!$first ? '1px solid var(--tc-divider)' : null"
+                        (click)="toggleRoutine(run)"
+                      >
+                        <span
+                          class="mt-[1px] flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-extrabold transition"
+                          [style.background]="run.status === 'DONE' ? 'var(--tc-success)' : run.status === 'SKIPPED' ? 'var(--tc-tile-muted)' : 'var(--tc-control-bg)'"
+                          [style.border-color]="run.status === 'DONE' ? 'var(--tc-success)' : 'var(--tc-control-border)'"
+                          [style.color]="run.status === 'DONE' ? '#fff' : 'var(--tc-muted)'"
+                        >
+                          @if (run.status === 'DONE') {
+                            ✓
+                          } @else if (run.status === 'SKIPPED') {
+                            –
+                          }
+                        </span>
+
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-start gap-1.5">
+                            <span class="shrink-0 text-[13px] leading-[1.35]">{{ run.template.icon || '⏰' }}</span>
+                            <span
+                              class="min-w-0 flex-1 break-words text-[12.5px] font-bold leading-[1.35]"
+                              [class.line-through]="run.status === 'DONE' || run.status === 'SKIPPED'"
+                              [class.opacity-55]="run.status === 'DONE' || run.status === 'SKIPPED'"
+                            >
+                              {{ run.template.title }}
+                            </span>
+                          </div>
+                          @if (run.template.taskLink; as tl) {
+                            <div class="mt-1">
+                              <span
+                                class="inline-block rounded-md px-1.5 py-0.2 text-[9px] font-extrabold"
+                                style="background: var(--tc-accent-soft); color: var(--tc-accent)"
+                              >
+                                {{ tl.taskKey }}
+                              </span>
+                            </div>
+                          }
+                        </div>
+
+                        <div class="flex shrink-0 items-center gap-1 pt-[1px]" (click)="$event.stopPropagation()">
+                          @if (run.template.scheduledTime) {
+                            <span class="chat-muted mr-0.5 text-[10.5px] font-bold tabular-nums">
+                              {{ run.template.scheduledTime }}
+                            </span>
+                          }
+                          <button
+                            type="button"
+                            class="cartoon-icon-btn h-6 w-6 rounded-lg text-[10px]"
+                            [class.cartoon-pill-btn--active]="run.status === 'SKIPPED'"
+                            [disabled]="busy"
+                            [title]="run.status === 'SKIPPED' ? 'Вернуть в активные' : 'Пропустить сегодня'"
+                            (click)="toggleRoutineSkip(run, $event)"
+                          >
+                            ⏭
+                          </button>
+                          <button
+                            type="button"
+                            class="cartoon-icon-btn h-6 w-6 rounded-lg text-[10px] opacity-70 hover:opacity-100"
+                            title="Связать с Lemon Tasks"
+                            (click)="openTaskModal(run, $event)"
+                          >
+                            🔗
+                          </button>
+                          @if (confirmDeleteId() === run.templateId) {
+                            <button
+                              type="button"
+                              class="rounded-lg px-1.5 py-0.5 text-[10px] font-extrabold text-white"
+                              style="background: var(--tc-danger)"
+                              (click)="confirmDelete(run, $event)"
+                            >
+                              Удал.?
+                            </button>
+                          } @else {
+                            <button
+                              type="button"
+                              class="cartoon-icon-btn h-6 w-6 rounded-lg text-[10px] opacity-55 hover:opacity-100"
+                              title="Удалить рутину"
+                              (click)="askDelete(run.templateId, $event)"
+                            >
+                              🗑
+                            </button>
+                          }
+                        </div>
+                      </div>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          </section>
+        }
+
+        <!-- ══════════ 3. HABIT TRENDS (Weekly pace, streaks & 7-day dots) ══════════ -->
+        @if (showHabits()) {
+          <section class="space-y-2" aria-label="Привычки и тренд">
+            <div class="flex items-center justify-between px-0.5">
+              <h3 class="font-display flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider opacity-85">
+                <span>📈</span>
+                <span>Привычки и тренд</span>
+              </h3>
+              <button
+                type="button"
+                class="folder-pill rounded-lg px-2 py-0.5 text-[10px] font-bold"
+                (click)="openCreateModal('HABIT_TREND')"
+              >
+                ＋ Привычка
+              </button>
+            </div>
+
+            <div class="grid gap-2.5" [class]="!compact() && !mobileMode() ? 'grid-cols-2' : 'grid-cols-1'">
+              @for (run of quests.bundle()!.habits; track run.id) {
+                @let busy = quests.isBusy(run.templateId);
+                @let stats = run.habitStats;
+                <article
+                  class="flex flex-col gap-2.5 rounded-2xl p-3"
+                  style="background: var(--tc-tile-bg); border: 1px solid var(--tc-tile-border); box-shadow: var(--tc-tile-shadow)"
+                >
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex min-w-0 flex-1 items-center gap-2">
+                      <span
+                        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-base"
+                        [style.background]="(run.template.accentColor || '#10b981') + '22'"
+                        [style.border]="'1px solid ' + (run.template.accentColor || '#10b981') + '55'"
+                      >
+                        {{ run.template.icon || '📈' }}
+                      </span>
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5">
+                          <span class="truncate text-[13px] font-extrabold">{{ run.template.title }}</span>
+                          @if (run.template.taskLink; as tl) {
+                            <span
+                              class="shrink-0 rounded-md px-1.5 py-0.2 text-[9px] font-extrabold"
+                              style="background: var(--tc-accent-soft); color: var(--tc-accent)"
+                            >
+                              {{ tl.taskKey }}
+                            </span>
+                          }
+                        </div>
+                        @if (stats) {
+                          @let tm = habitTrendMeta(stats.trend);
+                          <div class="mt-0.5 flex flex-wrap items-center gap-2 text-[10.5px] font-bold">
+                            <span>Неделя: {{ stats.weekCompletedCount }}/{{ stats.weeklyTargetDays }}</span>
+                            <span>🔥 {{ stats.currentWeeklyStreak }} нед.</span>
+                            <span [class]="tm.cls">{{ tm.icon }} {{ tm.label }}</span>
+                          </div>
+                        }
+                      </div>
+                    </div>
+
+                    <div class="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        class="cartoon-icon-btn h-6 w-6 rounded-lg text-[10px] opacity-70 hover:opacity-100"
+                        title="Связать с Lemon Tasks"
+                        (click)="openTaskModal(run, $event)"
+                      >
+                        🔗
+                      </button>
+                      @if (confirmDeleteId() === run.templateId) {
+                        <button
+                          type="button"
+                          class="rounded-lg px-1.5 py-0.5 text-[10px] font-extrabold text-white"
+                          style="background: var(--tc-danger)"
+                          (click)="confirmDelete(run, $event)"
+                        >
+                          Удал.?
+                        </button>
+                      } @else {
+                        <button
+                          type="button"
+                          class="cartoon-icon-btn h-6 w-6 rounded-lg text-[10px] opacity-55 hover:opacity-100"
+                          title="Удалить привычку"
+                          (click)="askDelete(run.templateId, $event)"
+                        >
+                          🗑
+                        </button>
+                      }
+                    </div>
+                  </div>
+
+                  <!-- 7-Day Week Dots -->
+                  @if (stats?.weekDays?.length) {
+                    <div class="grid grid-cols-7 gap-1">
+                      @for (wd of stats!.weekDays; track wd.dateKey) {
+                        <div
+                          class="flex flex-col items-center gap-0.5 rounded-lg py-1 text-[9.5px] font-bold"
+                          [style.background]="wd.completed ? 'var(--tc-success-soft)' : 'var(--tc-tile-subtle)'"
+                          [style.border]="wd.isToday ? '1px solid var(--tc-accent)' : '1px solid transparent'"
+                          [style.opacity]="wd.isFuture ? 0.45 : 1"
+                        >
+                          <span class="chat-muted">{{ wd.label }}</span>
+                          <span [style.color]="wd.completed ? 'var(--tc-success)' : 'var(--tc-muted)'">
+                            {{ wd.completed ? '●' : '○' }}
+                          </span>
+                        </div>
+                      }
+                    </div>
+                  }
+
+                  <!-- 1-Tap Check-in Button -->
+                  <button
+                    type="button"
+                    class="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition"
+                    [disabled]="busy"
+                    [style.background]="run.status === 'DONE' ? 'var(--tc-success)' : 'var(--tc-control-bg)'"
+                    [style.color]="run.status === 'DONE' ? '#fff' : 'var(--tc-ink)'"
+                    [style.border]="run.status === 'DONE' ? '1px solid var(--tc-success)' : '1px solid var(--tc-control-border)'"
+                    (click)="toggleHabit(run)"
+                  >
+                    @if (run.status === 'DONE') {
+                      <span>✓ Отмечено за этот день</span>
+                    } @else {
+                      <span>＋ Отметить выполнение</span>
+                    }
+                  </button>
+                </article>
+              }
+            </div>
+          </section>
+        }
+
+        <!-- Footer Shortcut to Full Board Web & Chat -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 pb-2 text-[11px]">
+          <button
+            type="button"
+            class="folder-pill rounded-xl px-2.5 py-1 font-bold"
+            (click)="switchToChat.emit()"
+          >
+            💬 Перейти в чат и заметки доски
+          </button>
+          @if (boardWebUrl(); as webUrl) {
+            <button
+              type="button"
+              class="folder-pill rounded-xl px-2.5 py-1 font-bold"
+              (click)="openExternal(webUrl, $event)"
+            >
+              ↗ Открыть в Lemon Boards
+            </button>
+          }
+        </div>
+      }
+    </div>
+  </div>
+
+  <!-- ══════════ CREATE QUEST MODAL ══════════ -->
+  @if (createOpen()) {
+    <div
+      class="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-3 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Создать квест"
+      (click)="closeCreateModal()"
+    >
+      <div
+        class="header-menu-popover flex max-h-[92%] w-full max-w-md flex-col gap-2.5 overflow-y-auto rounded-2xl p-3.5"
+        (click)="$event.stopPropagation()"
+      >
+        <div class="flex items-center justify-between">
+          <h3 class="font-display text-sm font-extrabold">🎯 Новый квест</h3>
+          <button type="button" class="cartoon-icon-btn h-6 w-6 rounded-lg text-xs" (click)="closeCreateModal()">✕</button>
+        </div>
+
+        <!-- Kind Picker -->
+        <div class="grid grid-cols-3 gap-1">
+          <button
+            type="button"
+            class="folder-pill rounded-xl py-1.5 text-[11px] font-bold"
+            [class.folder-pill--active]="draftKind() === 'ROUTINE'"
+            (click)="selectDraftKind('ROUTINE')"
+          >
+            ⏰ Рутина
+          </button>
+          <button
+            type="button"
+            class="folder-pill rounded-xl py-1.5 text-[11px] font-bold"
+            [class.folder-pill--active]="draftKind() === 'CHECKLIST'"
+            (click)="selectDraftKind('CHECKLIST')"
+          >
+            ✅ Чеклист
+          </button>
+          <button
+            type="button"
+            class="folder-pill rounded-xl py-1.5 text-[11px] font-bold"
+            [class.folder-pill--active]="draftKind() === 'HABIT_TREND'"
+            (click)="selectDraftKind('HABIT_TREND')"
+          >
+            📈 Привычка
+          </button>
+        </div>
+
+        <!-- Title + Icon -->
+        <div class="flex items-center gap-2">
+          <input
+            type="text"
+            class="cartoon-search w-11 rounded-xl px-1.5 py-1.5 text-center text-base outline-none"
+            [value]="draftIcon()"
+            (input)="draftIcon.set($any($event.target).value.slice(0, 6))"
+            maxlength="6"
+            aria-label="Иконка квеста"
+          />
+          <input
+            type="text"
+            class="cartoon-search min-w-0 flex-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold outline-none"
+            placeholder="Название квеста…"
+            [value]="draftTitle()"
+            (input)="draftTitle.set($any($event.target).value)"
+            (keydown.enter)="draftKind() !== 'CHECKLIST' && submitCreateQuest()"
+            maxlength="140"
+          />
+        </div>
+
+        <div class="flex flex-wrap gap-1">
+          @for (ico of emojiPresets(); track ico) {
+            <button
+              type="button"
+              class="cartoon-icon-btn h-6 w-6 rounded-lg text-xs"
+              [class.cartoon-pill-btn--active]="draftIcon() === ico"
+              (click)="draftIcon.set(ico)"
+            >
+              {{ ico }}
+            </button>
+          }
+        </div>
+
+        @if (draftKind() === 'ROUTINE') {
+          <div class="grid grid-cols-2 gap-2">
+            <label class="space-y-1">
+              <span class="chat-muted block text-[10px] font-bold uppercase">Слот дня</span>
+              <select
+                class="env-select w-full rounded-xl px-2 py-1.5 text-xs font-semibold outline-none"
+                [value]="draftSlot()"
+                (change)="draftSlot.set($any($event.target).value)"
+              >
+                <option value="MORNING">🌅 Утро</option>
+                <option value="DAY">☀️ День</option>
+                <option value="EVENING">🌙 Вечер</option>
+                <option value="ANYTIME">✨ В любое время</option>
+              </select>
+            </label>
+            <label class="space-y-1">
+              <span class="chat-muted block text-[10px] font-bold uppercase">Время</span>
+              <input
+                type="time"
+                class="cartoon-search w-full rounded-xl px-2 py-1.5 text-xs font-semibold outline-none"
+                [value]="draftTime()"
+                (input)="draftTime.set($any($event.target).value)"
+              />
+            </label>
+          </div>
+        } @else if (draftKind() === 'CHECKLIST') {
+          <label class="space-y-1">
+            <span class="chat-muted block text-[10px] font-bold uppercase">Шаги (по одному на строку)</span>
+            <textarea
+              rows="4"
+              class="cartoon-search w-full resize-y rounded-xl px-2.5 py-2 text-xs outline-none"
+              placeholder="Топик 1: AI & Compute&#10;Топик 2: Macro & Rates&#10;Топик 3: Robotics"
+              [value]="draftStepsText()"
+              (input)="draftStepsText.set($any($event.target).value)"
+            ></textarea>
+          </label>
+          <div class="space-y-1">
+            <span class="chat-muted block text-[10px] font-bold uppercase">Исполнитель по умолчанию</span>
+            <div class="grid grid-cols-3 gap-1">
+              <button type="button" class="folder-pill rounded-lg py-1 text-[10.5px] font-bold" [class.folder-pill--active]="draftExecMode() === 'MANUAL'" (click)="draftExecMode.set('MANUAL')">👤 Вручную</button>
+              <button type="button" class="folder-pill rounded-lg py-1 text-[10.5px] font-bold" [class.folder-pill--active]="draftExecMode() === 'ASSISTED'" (click)="draftExecMode.set('ASSISTED')">🤝 Ассист.</button>
+              <button type="button" class="folder-pill rounded-lg py-1 text-[10.5px] font-bold" [class.folder-pill--active]="draftExecMode() === 'DELEGATED'" (click)="draftExecMode.set('DELEGATED')">🤖 Агенту</button>
+            </div>
+          </div>
+        } @else {
+          <div class="space-y-1">
+            <span class="chat-muted block text-[10px] font-bold uppercase">
+              Цель в неделю: {{ draftWeeklyTarget() }} дн.
+            </span>
+            <div class="grid grid-cols-7 gap-1">
+              @for (n of [1, 2, 3, 4, 5, 6, 7]; track n) {
+                <button
+                  type="button"
+                  class="folder-pill rounded-lg py-1 text-xs font-extrabold"
+                  [class.folder-pill--active]="draftWeeklyTarget() === n"
+                  (click)="draftWeeklyTarget.set(n)"
+                >
+                  {{ n }}
+                </button>
+              }
+            </div>
+          </div>
+        }
+
+        <div class="flex justify-end gap-1.5 pt-1">
+          <button type="button" class="cartoon-pill-btn rounded-xl px-3 py-1.5 text-xs font-bold" (click)="closeCreateModal()">
+            Отмена
+          </button>
+          <button
+            type="button"
+            class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-3.5 py-1.5 text-xs font-extrabold disabled:opacity-45"
+            [disabled]="quests.creating() || !draftTitle().trim()"
+            (click)="submitCreateQuest()"
+          >
+            {{ quests.creating() ? 'Создаём…' : 'Создать' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ══════════ LEMON TASKS BRIDGE MODAL ══════════ -->
+  @if (taskModalRun(); as modalRun) {
+    <div
+      class="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-3 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Связать с Lemon Tasks"
+      (click)="closeTaskModal()"
+    >
+      <div
+        class="header-menu-popover flex max-h-[90%] w-full max-w-md flex-col gap-2.5 overflow-hidden rounded-2xl p-3.5"
+        (click)="$event.stopPropagation()"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h3 class="font-display truncate text-sm font-extrabold">🔗 Lemon Tasks</h3>
+            <p class="chat-muted truncate text-[10.5px]">{{ modalRun.template.title }}</p>
+          </div>
+          <button type="button" class="cartoon-icon-btn h-6 w-6 rounded-lg text-xs" (click)="closeTaskModal()">✕</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            class="folder-pill rounded-xl py-1 text-[11px] font-bold"
+            [class.folder-pill--active]="taskModalTab() === 'link'"
+            (click)="taskModalTab.set('link')"
+          >
+            Найти задачу
+          </button>
+          <button
+            type="button"
+            class="folder-pill rounded-xl py-1 text-[11px] font-bold"
+            [class.folder-pill--active]="taskModalTab() === 'create'"
+            (click)="taskModalTab.set('create')"
+          >
+            ＋ Создать задачу
+          </button>
+        </div>
+
+        @if (!taskBridgeReachable() && !taskSearchLoading()) {
+          <div class="chat-muted rounded-xl p-3 text-center text-xs" style="background: var(--tc-tile-subtle)">
+            ⚠️ Lemon Tasks API сейчас недоступен. Квесты работают автономно.
+          </div>
+        } @else if (taskModalTab() === 'link') {
+          <div class="flex items-center gap-1.5">
+            <input
+              type="search"
+              class="cartoon-search min-w-0 flex-1 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+              placeholder="Поиск по ключу или названию…"
+              [value]="taskSearch()"
+              (input)="onTaskSearchInput($event)"
+              (keydown.enter)="runTaskSearch()"
+            />
+            <button type="button" class="cartoon-pill-btn rounded-xl px-2.5 py-1.5 text-xs font-bold" (click)="runTaskSearch()">
+              🔍
+            </button>
+          </div>
+
+          <div class="scroll-thin max-h-60 space-y-1 overflow-y-auto pr-0.5">
+            @if (taskSearchLoading()) {
+              <div class="chat-muted py-6 text-center text-xs">Ищем задачи…</div>
+            } @else {
+              @for (t of taskSearchResults(); track t.id) {
+                <button
+                  type="button"
+                  class="header-menu-item flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left"
+                  [disabled]="taskModalBusy()"
+                  (click)="pickTaskToLink(t)"
+                >
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                      <span class="rounded px-1.5 py-0.2 text-[10px] font-extrabold" style="background: var(--tc-accent-soft); color: var(--tc-accent)">
+                        {{ t.key }}
+                      </span>
+                      <span class="truncate text-xs font-bold">{{ t.title }}</span>
+                    </div>
+                  </div>
+                  <span class="chat-muted shrink-0 text-[10px] font-bold">{{ t.status }}</span>
+                </button>
+              } @empty {
+                <div class="chat-muted py-6 text-center text-xs">Задачи не найдены</div>
+              }
+            }
+          </div>
+        } @else {
+          <label class="space-y-1">
+            <span class="chat-muted block text-[10px] font-bold uppercase">Доска Lemon Tasks</span>
+            <select
+              class="env-select w-full rounded-xl px-2.5 py-1.5 text-xs font-semibold outline-none"
+              [value]="newTaskBoardId()"
+              (change)="newTaskBoardId.set($any($event.target).value)"
+            >
+              @for (b of taskBridgeBoards(); track b.id) {
+                <option [value]="b.id">{{ b.title }}</option>
+              }
+            </select>
+          </label>
+          <label class="space-y-1">
+            <span class="chat-muted block text-[10px] font-bold uppercase">Название задачи</span>
+            <input
+              type="text"
+              class="cartoon-search w-full rounded-xl px-2.5 py-1.5 text-xs font-semibold outline-none"
+              [value]="newTaskTitle()"
+              (input)="newTaskTitle.set($any($event.target).value)"
+            />
+          </label>
+          <div class="flex justify-end gap-1.5 pt-1">
+            <button type="button" class="cartoon-pill-btn rounded-xl px-3 py-1.5 text-xs font-bold" (click)="closeTaskModal()">
+              Отмена
+            </button>
+            <button
+              type="button"
+              class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-3.5 py-1.5 text-xs font-extrabold disabled:opacity-45"
+              [disabled]="taskModalBusy() || !newTaskBoardId() || !newTaskTitle().trim()"
+              (click)="submitCreateLinkedTask()"
+            >
+              {{ taskModalBusy() ? 'Создаём…' : 'Создать и связать' }}
+            </button>
+          </div>
+        }
+      </div>
+    </div>
+  }
+</div>

@@ -21,6 +21,7 @@ import {
 } from '@lemon/universe-ui';
 import { ThemeMode, ThemePaletteId } from '@lemon/themes';
 import {
+  isQuestsCapableBoard,
   resolveBoardAccent,
   resolveBoardLogoIcon,
   resolveBoardLogoUrl,
@@ -30,13 +31,15 @@ import { ChatWorkspaceStore } from '../../core/chat-workspace.store';
 import { EnvironmentService } from '../../core/environment.service';
 import { MobileBridgeService } from '../../core/mobile-bridge.service';
 import { QuickSocialUiService } from '../../core/quick-social-ui.service';
+import { QuestWorkspaceStore } from '../../core/quest-workspace.store';
 import { UpdatesDeltaService } from '../../core/updates-delta.service';
+import { QuickQuestsStageComponent } from '../quick-quests-stage/quick-quests-stage.component';
 import { QuickReactionsBarComponent } from '../quick-reactions-bar/quick-reactions-bar.component';
 
 @Component({
   selector: 'app-chat-stage',
   standalone: true,
-  imports: [ActorAvatarComponent, ChatComposerComponent, QuickReactionsBarComponent],
+  imports: [ActorAvatarComponent, ChatComposerComponent, QuickReactionsBarComponent, QuickQuestsStageComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './chat-stage.component.html',
 })
@@ -46,6 +49,7 @@ export class ChatStageComponent implements OnDestroy {
   private readonly mobile = inject(MobileBridgeService);
   private readonly store = inject(ChatWorkspaceStore);
   private readonly social = inject(QuickSocialUiService);
+  readonly quests = inject(QuestWorkspaceStore);
   readonly updates = inject(UpdatesDeltaService);
 
   readonly quickTagPresets = QUICK_TAG_PRESETS;
@@ -129,6 +133,18 @@ export class ChatStageComponent implements OnDestroy {
   readonly menuOpen = signal(false);
   readonly boardPickerOpen = signal(false);
   readonly compactBoardSearch = signal('');
+  readonly stageView = signal<'quests' | 'chat'>('chat');
+
+  private lastStageBoardSlug = '';
+
+  readonly isQuestBoard = computed(() => isQuestsCapableBoard(this.activeBoard()));
+
+  readonly activeBoardWebUrl = computed(() => {
+    const b = this.activeBoard();
+    if (!b) return null;
+    const base = this.env.boardsWebBase().replace(/\/+$/, '');
+    return `${base}/boards/${encodeURIComponent(b.slug)}`;
+  });
 
   readonly filteredCompactBoards = computed<BoardView[]>(() => {
     const q = this.compactBoardSearch().trim().toLowerCase();
@@ -228,6 +244,24 @@ export class ChatStageComponent implements OnDestroy {
   }
 
   constructor() {
+    effect(
+      () => {
+        const board = this.activeBoard();
+        const slug = board?.slug ?? '';
+        const isQuests = isQuestsCapableBoard(board);
+        if (slug && slug !== this.lastStageBoardSlug) {
+          this.lastStageBoardSlug = slug;
+          this.stageView.set(isQuests ? 'quests' : 'chat');
+          if (isQuests) {
+            queueMicrotask(() => {
+              void this.quests.openBoard(slug);
+            });
+          }
+        }
+      },
+      { allowSignalWrites: true },
+    );
+
     effect(() => {
       const boardSlug = this.activeBoard()?.slug ?? '';
       const count = this.quickNotes().length;
@@ -573,6 +607,16 @@ export class ChatStageComponent implements OnDestroy {
 
   actorBadgeLetter(actor: BoardActor): string {
     return actor.name.trim().slice(0, 1).toUpperCase() || '★';
+  }
+
+  setStageView(view: 'quests' | 'chat'): void {
+    this.stageView.set(view);
+    if (view === 'quests') {
+      const slug = this.activeBoard()?.slug;
+      if (slug) {
+        void this.quests.openBoard(slug);
+      }
+    }
   }
 
   private scrollToBottom(): void {

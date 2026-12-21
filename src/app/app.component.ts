@@ -84,14 +84,17 @@ export class AppComponent implements OnInit {
     effect(() => {
       void this.mobile.syncStatusBar(this.themeMode.palette(), this.themeMode.mode());
     });
-    effect(() => {
-      const nextView = this.mobile.mobileView();
-      if (this.prevMobileView === 'chat' && nextView === 'boards') {
-        const slug = this.store.activeSlug();
-        if (slug) this.store.updates.markBoardSeen(slug);
-      }
-      this.prevMobileView = nextView;
-    });
+    effect(
+      () => {
+        const nextView = this.mobile.mobileView();
+        if (this.prevMobileView === 'chat' && nextView === 'boards') {
+          const slug = this.store.activeSlug();
+          if (slug) this.store.updates.markBoardSeen(slug);
+        }
+        this.prevMobileView = nextView;
+      },
+      { allowSignalWrites: true },
+    );
   }
 
   ngOnInit(): void {

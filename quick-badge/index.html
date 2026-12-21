@@ -135,6 +135,7 @@
             <div id="homeFilterPills" class="home-filters" role="group" aria-label="Фильтры досок">
               <button type="button" class="f-pill is-active" data-board-filter="all">Все</button>
               <button type="button" class="f-pill" data-board-filter="favorite">★ Избранные</button>
+              <button type="button" class="f-pill" data-board-filter="QUESTS">🎯 Квесты</button>
               <button type="button" class="f-pill" data-board-filter="DIARY">📓 Дневник</button>
               <button type="button" class="f-pill" data-board-filter="HORIZONTAL_TIMELINE">🌍 Земля</button>
               <button type="button" class="f-pill" data-board-filter="VERTICAL_TIMELINE">💨 Воздух</button>
@@ -149,7 +150,39 @@
 
         <!-- CHAT VIEW: Slides in smoothly from the right -->
         <section id="chatView" class="stage-pane chat-pane" aria-label="Чат доски">
-          <div class="filter-strip">
+          <div id="boardSubModeBar" class="quest-mode-bar hidden" role="tablist" aria-label="Режим экрана доски">
+            <button type="button" id="tabQuestsBtn" class="q-tab is-active" role="tab" aria-selected="true">🎯 Квесты</button>
+            <button type="button" id="tabChatBtn" class="q-tab" role="tab" aria-selected="false">💬 Чат</button>
+          </div>
+
+          <div id="questsStage" class="quests-stage hidden">
+            <div class="quests-hud">
+              <div class="quests-hud__row">
+                <div class="quests-date-nav">
+                  <button id="qPrevDayBtn" type="button" class="mini-icon" title="Предыдущий день">‹</button>
+                  <button id="qTodayBtn" type="button" class="mini-pill" title="На сегодня">Сегодня</button>
+                  <button id="qNextDayBtn" type="button" class="mini-icon" title="Следующий день">›</button>
+                </div>
+                <div class="quests-hud__actions">
+                  <button id="qSyncTasksBtn" type="button" class="mini-icon" title="Синхронизировать Lemon Tasks">🔗</button>
+                  <button id="qAddBtn" type="button" class="mini-pill mini-pill--accent" title="Создать квест">＋ Квест</button>
+                </div>
+              </div>
+              <div class="quests-progress-row">
+                <div class="quests-progress-track"><div id="qProgressFill" class="quests-progress-fill"></div></div>
+                <span id="qProgressLabel" class="quests-progress-pct">0%</span>
+              </div>
+              <div id="qFilterPills" class="home-filters" role="tablist" aria-label="Фильтр квестов">
+                <button type="button" class="f-pill is-active" data-q-filter="ALL">Все</button>
+                <button type="button" class="f-pill" data-q-filter="ROUTINE">⏰ Рутина</button>
+                <button type="button" class="f-pill" data-q-filter="CHECKLIST">✅ Чеклисты</button>
+                <button type="button" class="f-pill" data-q-filter="HABIT_TREND">📈 Привычки</button>
+              </div>
+            </div>
+            <div id="questsBody" class="quests-body scroll-thin"></div>
+          </div>
+
+          <div id="chatFilterStrip" class="filter-strip">
             <div class="filter-pills" role="group" aria-label="Быстрые фильтры">
               <button type="button" class="f-pill is-active" data-filter="all">Все</button>
               <button type="button" class="f-pill" data-filter="bug">🐛 Баги</button>
@@ -163,7 +196,7 @@
             <div id="feedList" class="lemon-chat-feed"></div>
           </div>
 
-          <footer class="composer-wrap">
+          <footer id="chatComposerWrap" class="composer-wrap">
             <div id="quickTagsRow" class="quick-tags" role="group" aria-label="Быстрые теги">
               <button type="button" class="q-tag q-tag--bug" data-tag="bug">🐛 #bug</button>
               <button type="button" class="q-tag" data-tag="ux">✨ #ux</button>
@@ -283,6 +316,7 @@
             <span>Тип доски</span>
             <select id="newBoardModeSelect" class="modal-input">
               <option value="DIARY">📓 Дневник</option>
+              <option value="QUESTS">🎯 Квесты (Lemon Quests)</option>
               <option value="SIMPLE">🧩 Single Board (Простая доска)</option>
               <option value="HORIZONTAL_TIMELINE">🌍 Земля (Горизонтальный)</option>
               <option value="VERTICAL_TIMELINE">💨 Воздух (Вертикальный)</option>
@@ -301,6 +335,55 @@
           <div class="modal-actions">
             <button id="createBoardCancelBtn" type="button" class="mini-pill">Отмена</button>
             <button id="createBoardSubmitBtn" type="button" class="mini-pill mini-pill--accent">Создать</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Create Quest Modal -->
+      <div id="createQuestModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Создать квест">
+        <div class="modal-card">
+          <div class="modal-head">
+            <span class="modal-title">🎯 Новый квест</span>
+            <button id="createQuestClose" type="button" class="mini-icon" aria-label="Закрыть">✕</button>
+          </div>
+          <label class="modal-field">
+            <span>Тип</span>
+            <select id="newQuestKindSelect" class="modal-input">
+              <option value="ROUTINE">⏰ Рутина дня</option>
+              <option value="CHECKLIST">✅ Живой чеклист</option>
+              <option value="HABIT_TREND">📈 Привычка и тренд</option>
+            </select>
+          </label>
+          <label class="modal-field">
+            <span>Название</span>
+            <input id="newQuestTitleInput" type="text" class="modal-input" placeholder="Например: Утренняя прогулка" autocomplete="off" />
+          </label>
+          <div id="qRoutineFields" class="modal-field-row">
+            <label class="modal-field">
+              <span>Слот</span>
+              <select id="newQuestSlotSelect" class="modal-input">
+                <option value="MORNING">🌅 Утро</option>
+                <option value="DAY">☀️ День</option>
+                <option value="EVENING">🌙 Вечер</option>
+                <option value="ANYTIME">✨ Любое время</option>
+              </select>
+            </label>
+            <label class="modal-field">
+              <span>Время</span>
+              <input id="newQuestTimeInput" type="time" class="modal-input" value="09:00" />
+            </label>
+          </div>
+          <label id="qChecklistField" class="modal-field hidden">
+            <span>Шаги (по одному на строку)</span>
+            <textarea id="newQuestStepsInput" class="modal-input" rows="4" placeholder="Шаг 1&#10;Шаг 2&#10;Шаг 3"></textarea>
+          </label>
+          <label id="qHabitField" class="modal-field hidden">
+            <span>Цель дней в неделю (1–7)</span>
+            <input id="newQuestTargetInput" type="number" min="1" max="7" value="5" class="modal-input" />
+          </label>
+          <div class="modal-actions">
+            <button id="createQuestCancelBtn" type="button" class="mini-pill">Отмена</button>
+            <button id="createQuestSubmitBtn" type="button" class="mini-pill mini-pill--accent">Создать</button>
           </div>
         </div>
       </div>
