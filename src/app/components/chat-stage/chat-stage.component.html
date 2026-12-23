@@ -909,7 +909,7 @@
                 </div>
 
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div class="flex items-center gap-2">
+                  <div class="flex flex-wrap items-center gap-1.5">
                     <label
                       class="cartoon-pill-btn inline-flex cursor-pointer items-center gap-1 rounded-xl px-2 py-1 text-[10.5px] font-bold"
                       title="Прикрепить скриншот или файл (также работает Ctrl+V)"
@@ -917,6 +917,16 @@
                       <span>📎 Скриншот</span>
                       <input type="file" accept="image/*" multiple class="hidden" (change)="onEditFileSelected($event)" />
                     </label>
+                    <button
+                      type="button"
+                      class="cartoon-pill-btn inline-flex items-center gap-1 rounded-xl px-2 py-1 text-[10.5px] font-bold"
+                      [class.quick-geo-toggle--active]="!!editGeo() || editGeoOpen()"
+                      title="Добавить или изменить геокоординаты"
+                      (click)="editGeoOpen.set(!editGeoOpen())"
+                    >
+                      <span>📍</span>
+                      <span class="max-w-[130px] truncate">{{ editGeo() ? geoShortLabel(editGeo()!) : 'Гео' }}</span>
+                    </button>
                     <span class="chat-muted hidden text-[10px] sm:inline">Ctrl+V — вставить · Ctrl+Enter — сохранить</span>
                   </div>
                   <div class="flex items-center gap-1.5">
@@ -938,6 +948,18 @@
                     </button>
                   </div>
                 </div>
+
+                @if (editGeoOpen()) {
+                  <app-quick-geo-picker
+                    [geo]="editGeo()"
+                    [locating]="editLocatingGeo()"
+                    [compact]="compact() || mobileMode()"
+                    [showClose]="true"
+                    (geoChange)="editGeo.set($event)"
+                    (requestGps)="captureEditGeo($event)"
+                    (closePanel)="editGeoOpen.set(false)"
+                  />
+                }
               </div>
             } @else {
               @if (note.content) {
@@ -985,6 +1007,26 @@
                 <span>🔗</span>
                 <span class="truncate">{{ note.linkTitle || note.linkUrl }}</span>
               </a>
+            }
+
+            <!-- Attached Geolocation (for Globe / Maps) -->
+            @if (note.geo; as geo) {
+              <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                <a
+                  [href]="geoMapUrl(geo)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="quick-geo-pill inline-flex max-w-full items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-bold"
+                  [title]="geoFullSummary(geo) + ' — открыть на карте'"
+                  (click)="openExternal(geoMapUrl(geo), $event)"
+                >
+                  <span class="shrink-0">📍</span>
+                  <span class="truncate">{{ geoShortLabel(geo) }}</span>
+                  @if (geo.label) {
+                    <span class="shrink-0 font-mono text-[10px] opacity-75">{{ geoCoords(geo) }}</span>
+                  }
+                </a>
+              </div>
             }
 
             <!-- Media Thumbnails (Tap -> Lightbox) -->
@@ -1103,7 +1145,75 @@
       </div>
     }
 
-    <!-- 1-click favorite heroes row + Photo Upload + TODO Mode toggle -->
+    <!-- Pending Geolocation Chip & Expandable Picker -->
+    @if (pendingGeo(); as geo) {
+      <div class="quick-geo-chip mb-2 flex items-center justify-between gap-2 rounded-2xl px-2.5 py-1.5 text-[11px]">
+        <button
+          type="button"
+          class="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+          title="Нажмите, чтобы изменить название места или координаты"
+          (click)="toggleGeoDrawer()"
+        >
+          <span class="shrink-0 text-sm">📍</span>
+          <span class="min-w-0 flex-1 truncate font-bold">
+            {{ geoShortLabel(geo) }}
+          </span>
+          <span class="chat-muted hidden shrink-0 font-mono text-[10px] sm:inline">
+            {{ geoCoords(geo) }}
+          </span>
+          @if (geo.accuracy) {
+            <span class="chat-muted shrink-0 text-[10px]">±{{ geo.accuracy }}м</span>
+          }
+        </button>
+        <div class="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            class="cartoon-icon-btn h-6 w-6 rounded-lg text-[11px]"
+            [disabled]="locatingGeo()"
+            title="Обновить координаты GPS"
+            aria-label="Обновить координаты GPS"
+            (click)="captureGeo.emit(true)"
+          >
+            {{ locatingGeo() ? '⏳' : '↻' }}
+          </button>
+          <button
+            type="button"
+            class="cartoon-icon-btn h-6 w-6 rounded-lg text-[11px]"
+            [class.cartoon-pill-btn--active]="geoDrawerOpen()"
+            title="Редактировать место и координаты"
+            aria-label="Редактировать место и координаты"
+            (click)="toggleGeoDrawer()"
+          >
+            ✏️
+          </button>
+          <button
+            type="button"
+            class="cartoon-icon-btn h-6 w-6 rounded-lg text-[11px] hover:text-rose-500"
+            title="Убрать геолокацию"
+            aria-label="Убрать геолокацию"
+            (click)="onPendingGeoCleared()"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+    }
+
+    @if (geoDrawerOpen()) {
+      <div class="mb-2">
+        <app-quick-geo-picker
+          [geo]="pendingGeo()"
+          [locating]="locatingGeo()"
+          [compact]="compact() || mobileMode()"
+          [showClose]="true"
+          (geoChange)="pendingGeoChange.emit($event)"
+          (requestGps)="captureGeo.emit($event)"
+          (closePanel)="geoDrawerOpen.set(false)"
+        />
+      </div>
+    }
+
+    <!-- 1-click favorite heroes row + Photo Upload + Geo + TODO Mode toggle -->
     <div class="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto pr-3">
       <label
         class="cartoon-pill-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold"
@@ -1120,6 +1230,34 @@
         />
         <span>{{ uploadingMedia() ? '⏳' : '📷' }}</span>
       </label>
+
+      <button
+        type="button"
+        class="cartoon-pill-btn shrink-0 gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold"
+        [class.quick-geo-toggle--active]="!!pendingGeo()"
+        [disabled]="locatingGeo() || !activeBoard()"
+        [title]="pendingGeo() ? 'Настроить прикреплённую геолокацию' : 'Прикрепить текущую геолокацию (GPS)'"
+        (click)="onComposerGeoButtonClick()"
+      >
+        <span>{{ locatingGeo() ? '⏳' : '📍' }}</span>
+        @if (!compact()) {
+          <span>{{ pendingGeo() ? 'Гео ✓' : 'Гео' }}</span>
+        }
+      </button>
+
+      @if (!pendingGeo()) {
+        <button
+          type="button"
+          class="cartoon-pill-btn shrink-0 rounded-full px-2 py-1 text-[11px] font-bold"
+          [class.cartoon-pill-btn--active]="geoDrawerOpen()"
+          [disabled]="!activeBoard()"
+          title="Выбрать город из пресетов или ввести координаты вручную"
+          aria-label="Выбрать город или ввести координаты"
+          (click)="toggleGeoDrawer()"
+        >
+          🗺️
+        </button>
+      }
 
       <button
         type="button"
@@ -1170,15 +1308,21 @@
       [actorId]="selectedActorId()"
       [busy]="sending() || uploadingMedia() || !activeBoard()"
       [enterToSend]="true"
-      [allowEmptyText]="pendingMedia().length > 0"
+      [allowEmptyText]="pendingMedia().length > 0 || !!pendingGeo()"
       [autoResize]="true"
       [minInputHeight]="42"
       [maxInputHeight]="compact() || mobileMode() ? 150 : 220"
-      [placeholder]="todoMode() ? 'Пункты чек-листа (Ctrl+Enter — новая строка)…' : 'Написать в чат доски…'"
+      [placeholder]="
+        todoMode()
+          ? 'Пункты чек-листа (Ctrl+Enter — новая строка)…'
+          : pendingGeo()
+            ? 'Описание места (необязательно) или отправьте сразу…'
+            : 'Написать в чат доски…'
+      "
       tagsPlaceholder="#теги через запятую"
       [hint]="mobileMode() || compact() ? '' : 'Enter — отправить · Ctrl+Enter — новая строка · Ctrl+V — скриншот'"
-      [sendLabel]="todoMode() ? '☑️ В TODO' : 'В чат'"
-      (send)="send.emit($event)"
+      [sendLabel]="todoMode() ? '☑️ В TODO' : pendingGeo() ? '📍 Отправить' : 'В чат'"
+      (send)="onComposerSend($event)"
       (actorChange)="actorChange.emit($event)"
     />
     </div>

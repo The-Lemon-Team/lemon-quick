@@ -1,0 +1,137 @@
+<div class="quick-geo-panel space-y-2 rounded-2xl p-2.5">
+  <!-- Header row: GPS button + current summary + close/clear -->
+  <div class="flex flex-wrap items-center justify-between gap-1.5">
+    <div class="flex min-w-0 items-center gap-1.5">
+      <button
+        type="button"
+        class="cartoon-pill-btn cartoon-pill-btn--active rounded-xl px-2.5 py-1 text-[11px] font-bold disabled:opacity-60"
+        [disabled]="locating()"
+        (click)="requestGps.emit(true)"
+      >
+        <span>{{ locating() ? '⏳ Определяем…' : '📡 Моё место (GPS)' }}</span>
+      </button>
+
+      @if (coordsSummary(); as coords) {
+        <span class="chat-muted truncate font-mono text-[10.5px]">
+          {{ coords }}
+          @if (accuracyMeters(); as acc) {
+            <span> (±{{ acc }} м)</span>
+          }
+        </span>
+      }
+    </div>
+
+    <div class="flex shrink-0 items-center gap-1">
+      <button
+        type="button"
+        class="folder-pill rounded-lg px-2 py-0.5 text-[10px] font-bold"
+        [class.folder-pill--active]="manualExpanded()"
+        title="Ввести широту и долготу вручную"
+        (click)="manualExpanded.set(!manualExpanded())"
+      >
+        {{ manualExpanded() ? 'Скрыть коорд.' : 'Коорд.' }}
+      </button>
+      @if (geo()) {
+        <button
+          type="button"
+          class="folder-pill rounded-lg px-2 py-0.5 text-[10px] font-bold hover:text-rose-500"
+          title="Убрать геолокацию"
+          (click)="clear()"
+        >
+          ✕ Убрать
+        </button>
+      }
+      @if (showClose()) {
+        <button
+          type="button"
+          class="cartoon-icon-btn h-6 w-6 rounded-lg text-[10px]"
+          aria-label="Свернуть панель геолокации"
+          (click)="closePanel.emit()"
+        >
+          ▾
+        </button>
+      }
+    </div>
+  </div>
+
+  <!-- Place label & country -->
+  <div class="grid gap-1.5" [class]="compact() ? 'grid-cols-1' : 'grid-cols-2'">
+    <input
+      type="text"
+      class="cartoon-search rounded-xl px-2.5 py-1.5 text-[11.5px] outline-none"
+      placeholder="Название места (напр. Кофейня у парка)"
+      maxlength="120"
+      [value]="labelText()"
+      (input)="onLabelInput($event)"
+    />
+    <input
+      type="text"
+      class="cartoon-search rounded-xl px-2.5 py-1.5 text-[11.5px] outline-none"
+      placeholder="Страна (необязательно)"
+      maxlength="80"
+      [value]="countryText()"
+      (input)="onCountryInput($event)"
+    />
+  </div>
+
+  <!-- Manual coordinates / paste from maps -->
+  @if (manualExpanded() || !geo()) {
+    <div class="space-y-1.5">
+      <div class="flex items-center gap-1.5">
+        <input
+          type="text"
+          class="cartoon-search min-w-0 flex-1 rounded-xl px-2.5 py-1 text-[11px] outline-none"
+          placeholder="Вставить lat, lon или ссылку с карты…"
+          [value]="pasteText()"
+          (input)="onPasteInput($event)"
+          (keydown)="onPasteKeydown($event)"
+        />
+        <button
+          type="button"
+          class="cartoon-pill-btn shrink-0 rounded-xl px-2.5 py-1 text-[10.5px] font-bold"
+          [disabled]="!pasteText().trim()"
+          (click)="applyPasteCoords()"
+        >
+          Ок
+        </button>
+      </div>
+      @if (pasteError(); as err) {
+        <p class="text-[10.5px] font-semibold text-rose-500">{{ err }}</p>
+      }
+      @if (manualExpanded()) {
+        <div class="grid grid-cols-2 gap-1.5">
+          <input
+            type="text"
+            inputmode="decimal"
+            class="cartoon-search rounded-xl px-2.5 py-1 font-mono text-[11px] outline-none"
+            placeholder="Широта (lat, -90..90)"
+            [value]="latText()"
+            (input)="onLatInput($event)"
+          />
+          <input
+            type="text"
+            inputmode="decimal"
+            class="cartoon-search rounded-xl px-2.5 py-1 font-mono text-[11px] outline-none"
+            placeholder="Долгота (lon, -180..180)"
+            [value]="lonText()"
+            (input)="onLonInput($event)"
+          />
+        </div>
+      }
+    </div>
+  }
+
+  <!-- City Presets Strip -->
+  <div class="no-scrollbar flex items-center gap-1 overflow-x-auto pb-0.5" role="group" aria-label="Быстрые города">
+    @for (preset of presets; track preset.id) {
+      <button
+        type="button"
+        class="folder-pill shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold"
+        [class.folder-pill--active]="isPresetActive(preset)"
+        (click)="pickPreset(preset)"
+      >
+        {{ preset.emoji }} {{ preset.label }}
+      </button>
+    }
+  </div>
+</div>

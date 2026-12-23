@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LemonNotificationsPlugin.class);
         registerPlugin(LemonSharePlugin.class);
         registerPlugin(LemonSystemUiPlugin.class);
+        registerPlugin(LemonLocationPlugin.class);
         super.onCreate(savedInstanceState);
         dispatchBoardIntent(getIntent(), false);
         dispatchShareIntent(getIntent(), false);

@@ -15,7 +15,8 @@ import {
   tapHaptic as shellTapHaptic,
 } from '@lemon/mobile-shell';
 import { ThemeMode, ThemePaletteId, getThemeTokens } from '@lemon/themes';
-import { MobileView } from './chat-types';
+import { normalizeNoteGeo } from '@lemon/boards-sdk';
+import { MobileView, PendingGeoLocation } from './chat-types';
 
 export type NativeNotificationPermissionState = 'granted' | 'denied' | 'prompt' | 'unavailable';
 
@@ -49,6 +50,26 @@ interface LemonSystemUiPlugin {
 interface LemonSharePlugin {
   consumePendingShare(): Promise<NativeSharePayload>;
   readClipboardText(): Promise<{ text?: string }>;
+}
+
+interface LemonLocationPlugin {
+  checkLocationPermission(): Promise<{ location?: string; servicesEnabled?: boolean }>;
+  requestLocationPermission(): Promise<{ location?: string; servicesEnabled?: boolean }>;
+  getCurrentPosition(options?: {
+    timeoutMs?: number;
+    forceFresh?: boolean;
+    reverseGeocode?: boolean;
+  }): Promise<{
+    lat: number;
+    lon: number;
+    accuracy?: number;
+    provider?: string;
+    label?: string;
+    country?: string;
+    timestamp?: number;
+    cached?: boolean;
+  }>;
+  reverseGeocode(options: { lat: number; lon: number }): Promise<{ label?: string; country?: string }>;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -361,12 +382,103 @@ export class MobileBridgeService implements OnDestroy {
     return '';
   }
 
+  async getCurrentLocation(options?: {
+    forceFresh?: boolean;
+    timeoutMs?: number;
+    reverseGeocode?: boolean;
+  }): Promise<PendingGeoLocation> {
+    if (this.isNative) {
+      const plugin = this.getLocationPlugin();
+      if (!plugin) {
+        throw new Error('Нативный модуль геолокации недоступен. Переустановите APK.');
+      }
+      const res = await plugin.getCurrentPosition({
+        timeoutMs: options?.timeoutMs ?? 12_000,
+        forceFresh: options?.forceFresh ?? false,
+        reverseGeocode: options?.reverseGeocode ?? true,
+      });
+      const normalized = normalizeNoteGeo({
+        lat: res.lat,
+        lon: res.lon,
+        label: res.label ?? null,
+        country: res.country ?? null,
+      });
+      if (!normalized) {
+        throw new Error('Получены некорректные GPS-координаты');
+      }
+      return {
+        ...normalized,
+        accuracy: typeof res.accuracy === 'number' ? Math.round(res.accuracy) : null,
+        provider: res.provider ?? null,
+        cached: Boolean(res.cached),
+      };
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      throw new Error('Геолокация браузера недоступна — введите координаты или выберите город вручную');
+    }
+
+    const position = await new Promise<GeolocationPosition>((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: true,
+        timeout: options?.timeoutMs ?? 10_000,
+        maximumAge: options?.forceFresh ? 0 : 25_000,
+      });
+    }).catch((err: GeolocationPositionError | Error) => {
+      if ('code' in err) {
+        if (err.code === 1) throw new Error('Доступ к геолокации запрещён');
+        if (err.code === 2) throw new Error('Не удалось определить местоположение');
+        if (err.code === 3) throw new Error('Таймаут определения геолокации');
+      }
+      throw new Error(err.message || 'Не удалось получить геолокацию');
+    });
+
+    const normalized = normalizeNoteGeo({
+      lat: position.coords.latitude,
+      lon: position.coords.longitude,
+      label: null,
+      country: null,
+    });
+    if (!normalized) {
+      throw new Error('Получены некорректные координаты');
+    }
+    return {
+      ...normalized,
+      accuracy: Number.isFinite(position.coords.accuracy)
+        ? Math.round(position.coords.accuracy)
+        : null,
+      provider: 'browser',
+      cached: false,
+    };
+  }
+
+  async reverseGeocodeLocation(
+    lat: number,
+    lon: number,
+  ): Promise<{ label: string | null; country: string | null }> {
+    if (!this.isNative) return { label: null, country: null };
+    const plugin = this.getLocationPlugin();
+    if (!plugin) return { label: null, country: null };
+    try {
+      const res = await plugin.reverseGeocode({ lat, lon });
+      return {
+        label: res?.label?.trim() || null,
+        country: res?.country?.trim() || null,
+      };
+    } catch {
+      return { label: null, country: null };
+    }
+  }
   private getNotificationsPlugin(): LemonNotificationsPlugin | null {
     return (getCapacitor()?.Plugins?.['LemonNotifications'] as LemonNotificationsPlugin | undefined) ?? null;
   }
 
   private getSharePlugin(): LemonSharePlugin | null {
     return (getCapacitor()?.Plugins?.['LemonShare'] as LemonSharePlugin | undefined) ?? null;
+  }
+
+  private getLocationPlugin(): LemonLocationPlugin | null {
+    return (getCapacitor()?.Plugins?.['LemonLocation'] as LemonLocationPlugin | undefined) ?? null;
   }
 
   private normalizePermission(raw: string | undefined): NativeNotificationPermissionState {

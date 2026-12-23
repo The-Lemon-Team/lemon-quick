@@ -54,12 +54,23 @@ export interface QuickNoteSimpleBoardRef {
   icon: string;
 }
 
+export interface PendingGeoLocation {
+  lat: number;
+  lon: number;
+  label?: string | null;
+  country?: string | null;
+  accuracy?: number | null;
+  provider?: string | null;
+  cached?: boolean;
+}
+
 export interface QuickNoteEditPayload {
   noteId: string;
   content: string;
   actorId: string | null;
   tags: string[];
   media: import('@lemon/boards-sdk').BoardNoteMedia[];
+  geo?: import('@lemon/boards-sdk').NoteGeoLocation | null;
 }
 
 export interface QuickNoteView {
@@ -80,6 +91,7 @@ export interface QuickNoteView {
   tags: string[];
   linkUrl: string | null;
   linkTitle: string | null;
+  geo: import('@lemon/boards-sdk').NoteGeoLocation | null;
   media: QuickMediaItem[];
   rawMedia: import('@lemon/boards-sdk').BoardNoteMedia[];
   simpleBoards: QuickNoteSimpleBoardRef[];

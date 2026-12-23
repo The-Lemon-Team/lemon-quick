@@ -12,7 +12,14 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { BoardActor, BoardFolderRef, BoardNoteMedia, BoardView, SimpleBoardTab } from '@lemon/boards-sdk';
+import {
+  BoardActor,
+  BoardFolderRef,
+  BoardNoteMedia,
+  BoardView,
+  NoteGeoLocation,
+  SimpleBoardTab,
+} from '@lemon/boards-sdk';
 import {
   ActorAvatarComponent,
   ChatComposerActor,
@@ -26,7 +33,19 @@ import {
   resolveBoardLogoIcon,
   resolveBoardLogoUrl,
 } from '../../core/board-logo.utils';
-import { QuickNoteEditPayload, QuickNoteView, LightboxImage, QUICK_TAG_PRESETS } from '../../core/chat-types';
+import {
+  LightboxImage,
+  PendingGeoLocation,
+  QUICK_TAG_PRESETS,
+  QuickNoteEditPayload,
+  QuickNoteView,
+} from '../../core/chat-types';
+import {
+  buildGeoMapUrl,
+  formatGeoCoords,
+  formatGeoFullSummary,
+  formatGeoShortLabel,
+} from '../../core/geo-location.utils';
 import { ChatWorkspaceStore } from '../../core/chat-workspace.store';
 import { EnvironmentService } from '../../core/environment.service';
 import { MobileBridgeService } from '../../core/mobile-bridge.service';
@@ -35,6 +54,7 @@ import { perfMarkAction } from '../../core/quick-perf-monitor.service';
 import { QuickSocialUiService } from '../../core/quick-social-ui.service';
 import { QuestWorkspaceStore } from '../../core/quest-workspace.store';
 import { UpdatesDeltaService } from '../../core/updates-delta.service';
+import { QuickGeoPickerComponent } from '../quick-geo-picker/quick-geo-picker.component';
 import { QuickQuestsStageComponent } from '../quick-quests-stage/quick-quests-stage.component';
 import { QuickReactionsBarComponent } from '../quick-reactions-bar/quick-reactions-bar.component';
 
@@ -44,6 +64,7 @@ import { QuickReactionsBarComponent } from '../quick-reactions-bar/quick-reactio
   imports: [
     ActorAvatarComponent,
     ChatComposerComponent,
+    QuickGeoPickerComponent,
     QuickReactionsBarComponent,
     QuickQuestsStageComponent,
     QuickMarkdownPipe,
@@ -97,6 +118,8 @@ export class ChatStageComponent implements OnDestroy {
     ReadonlyArray<{ id?: string; previewUrl: string; filename?: string | null }>
   >([]);
   readonly uploadingMedia = input(false);
+  readonly pendingGeo = input<PendingGeoLocation | null>(null);
+  readonly locatingGeo = input(false);
 
   readonly selectBoard = output<string>();
   readonly send = output<ChatSendEvent>();
@@ -124,6 +147,9 @@ export class ChatStageComponent implements OnDestroy {
   readonly backToBoards = output<void>();
   readonly uploadFiles = output<FileList | File[]>();
   readonly removeMedia = output<number>();
+  readonly captureGeo = output<boolean>();
+  readonly pendingGeoChange = output<PendingGeoLocation | null>();
+  readonly clearGeo = output<void>();
   readonly openImage = output<LightboxImage>();
   readonly openBoardInfo = output<void>();
   readonly openAppSettings = output<void>();
@@ -138,6 +164,10 @@ export class ChatStageComponent implements OnDestroy {
   readonly editTagInput = signal('');
   readonly editMedia = signal<BoardNoteMedia[]>([]);
   readonly uploadingEditMedia = signal(false);
+  readonly editGeo = signal<PendingGeoLocation | null>(null);
+  readonly editGeoOpen = signal(false);
+  readonly editLocatingGeo = signal(false);
+  readonly geoDrawerOpen = signal(false);
   readonly confirmDeleteNoteId = signal<string | null>(null);
   readonly simpleBoardCreatorOpen = signal(false);
   readonly newSimpleBoardTitle = signal('');
@@ -390,6 +420,10 @@ export class ChatStageComponent implements OnDestroy {
         this.boardPickerOpen.set(false);
         return true;
       }
+      if (this.geoDrawerOpen()) {
+        this.geoDrawerOpen.set(false);
+        return true;
+      }
       if (this.editingNoteId()) {
         this.cancelEdit();
         return true;
@@ -427,6 +461,10 @@ export class ChatStageComponent implements OnDestroy {
     }
     if (this.boardPickerOpen()) {
       this.boardPickerOpen.set(false);
+      return;
+    }
+    if (this.geoDrawerOpen()) {
+      this.geoDrawerOpen.set(false);
       return;
     }
     if (this.editingNoteId()) {
@@ -494,6 +532,8 @@ export class ChatStageComponent implements OnDestroy {
     this.editTags.set([...note.tags]);
     this.editTagInput.set('');
     this.editMedia.set(note.rawMedia.map((m) => ({ ...m })));
+    this.editGeo.set(note.geo ? { ...note.geo } : null);
+    this.editGeoOpen.set(false);
     this.confirmDeleteNoteId.set(null);
     void this.mobile.tapHaptic('light');
   }
@@ -505,6 +545,22 @@ export class ChatStageComponent implements OnDestroy {
     this.editTags.set([]);
     this.editTagInput.set('');
     this.editMedia.set([]);
+    this.editGeo.set(null);
+    this.editGeoOpen.set(false);
+  }
+
+  async captureEditGeo(forceFresh = true): Promise<void> {
+    if (this.editLocatingGeo()) return;
+    this.editLocatingGeo.set(true);
+    try {
+      const captured = await this.mobile.getCurrentLocation({ forceFresh });
+      this.editGeo.set(captured);
+      void this.mobile.tapHaptic('light');
+    } catch (err) {
+      this.store.notifyError(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.editLocatingGeo.set(false);
+    }
   }
 
   async uploadEditFiles(files: FileList | File[]): Promise<void> {
@@ -576,7 +632,10 @@ export class ChatStageComponent implements OnDestroy {
 
   canSaveEdit(note: QuickNoteView): boolean {
     return Boolean(
-      this.editDraft().trim() || this.editMedia().length > 0 || note.todoItems.length > 0,
+      this.editDraft().trim() ||
+        this.editMedia().length > 0 ||
+        note.todoItems.length > 0 ||
+        this.editGeo(),
     );
   }
 
@@ -604,13 +663,22 @@ export class ChatStageComponent implements OnDestroy {
     const note = this.quickNotes().find((n) => n.id === noteId);
     const clean = this.editDraft().trim();
     const media = this.editMedia();
-    if (!clean && media.length === 0 && !(note?.todoItems?.length)) return;
+    const geo = this.editGeo();
+    if (!clean && media.length === 0 && !(note?.todoItems?.length) && !geo) return;
     this.saveEdit.emit({
       noteId,
       content: clean,
       actorId: this.editActorId(),
       tags: this.editTags(),
       media,
+      geo: geo
+        ? {
+            lat: geo.lat,
+            lon: geo.lon,
+            label: geo.label ?? null,
+            country: geo.country ?? null,
+          }
+        : null,
     });
     this.cancelEdit();
   }
@@ -680,6 +748,46 @@ export class ChatStageComponent implements OnDestroy {
   openExternal(url: string, event?: Event): void {
     event?.preventDefault();
     void this.mobile.openExternalUrl(url);
+  }
+
+  onComposerGeoButtonClick(): void {
+    if (this.pendingGeo()) {
+      this.geoDrawerOpen.update((v) => !v);
+      void this.mobile.tapHaptic('light');
+      return;
+    }
+    this.captureGeo.emit(false);
+  }
+
+  toggleGeoDrawer(): void {
+    this.geoDrawerOpen.update((v) => !v);
+    void this.mobile.tapHaptic('light');
+  }
+
+  onComposerSend(event: ChatSendEvent): void {
+    this.geoDrawerOpen.set(false);
+    this.send.emit(event);
+  }
+
+  onPendingGeoCleared(): void {
+    this.geoDrawerOpen.set(false);
+    this.clearGeo.emit();
+  }
+
+  geoShortLabel(geo: NoteGeoLocation): string {
+    return formatGeoShortLabel(geo);
+  }
+
+  geoCoords(geo: NoteGeoLocation): string {
+    return formatGeoCoords(geo, 4);
+  }
+
+  geoFullSummary(geo: NoteGeoLocation): string {
+    return formatGeoFullSummary(geo);
+  }
+
+  geoMapUrl(geo: NoteGeoLocation): string {
+    return buildGeoMapUrl(geo);
   }
 
   formatNoteTime(iso: string): string {

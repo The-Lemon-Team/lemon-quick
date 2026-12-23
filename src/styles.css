@@ -814,6 +814,35 @@
   background: var(--tc-control-hover);
 }
 
+.quick-geo-pill {
+  border: 1px solid rgb(var(--lemon-info-rgb) / 0.36);
+  background: rgb(var(--lemon-info-rgb) / 0.12);
+  color: var(--tc-ink);
+  text-decoration: none;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.quick-geo-pill:hover {
+  border-color: var(--tc-info);
+  background: rgb(var(--lemon-info-rgb) / 0.2);
+}
+
+.quick-geo-toggle--active {
+  background: var(--tc-info) !important;
+  border-color: var(--tc-info) !important;
+  color: #ffffff !important;
+}
+
+.quick-geo-chip {
+  border: 1px solid rgb(var(--lemon-info-rgb) / 0.42);
+  background: rgb(var(--lemon-info-rgb) / 0.13);
+  color: var(--tc-ink);
+}
+
+.quick-geo-panel {
+  border: 1px solid var(--tc-tile-border);
+  background: var(--tc-tile-subtle);
+}
+
 .quick-media-thumb {
   cursor: pointer;
   border: 1px solid var(--tc-tile-border);

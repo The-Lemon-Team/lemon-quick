@@ -8,9 +8,11 @@ import {
   CreateBoardFolderInput,
   CreateBoardInput,
   CreateTodoItemInput,
+  NoteGeoLocation,
   SimpleBoardTab,
   UpdateBoardFolderInput,
   UpdateBoardInput,
+  normalizeNoteGeo,
   normalizeSimpleBoards,
 } from '@lemon/boards-sdk';
 import { ChatAttachment, ChatComposerActor, ChatMessage, ChatSendEvent } from '@lemon/universe-ui';
@@ -19,12 +21,14 @@ import { isQuestsCapableBoard, resolveBoardAssetUrl, resolveHeroThumbUrl } from 
 import {
   BoardFolderFilter,
   LightboxImage,
+  PendingGeoLocation,
   QuickMediaItem,
   QuickNoteEditPayload,
   QuickNoteSimpleBoardRef,
   QuickNoteView,
   UpdateSyncReason,
 } from './chat-types';
+import { buildGeoFallbackContent, formatGeoShortLabel } from './geo-location.utils';
 import { EnvironmentService } from './environment.service';
 import { IdentityService } from './identity.service';
 import { MobileBridgeService, NativeSharePayload } from './mobile-bridge.service';
@@ -267,6 +271,8 @@ export class ChatWorkspaceStore implements OnDestroy {
   readonly uploadingLogo = signal(false);
   readonly cropperSession = signal<{ file: File; resolve: (file: File | null) => void } | null>(null);
   readonly pendingMedia = signal<BoardNoteMedia[]>([]);
+  readonly pendingGeo = signal<PendingGeoLocation | null>(null);
+  readonly locatingGeo = signal(false);
   readonly selectedQuickTags = signal<string[]>([]);
   readonly todoMode = signal(false);
   readonly error = signal<string | null>(null);
@@ -437,7 +443,9 @@ export class ChatWorkspaceStore implements OnDestroy {
           note.content.toLowerCase().includes(search) ||
           note.actorName.toLowerCase().includes(search) ||
           note.tags.some((t) => t.toLowerCase().includes(search)) ||
-          (note.todoItems ?? []).some((t) => t.title.toLowerCase().includes(search))
+          (note.todoItems ?? []).some((t) => t.title.toLowerCase().includes(search)) ||
+          (note.geo?.label ?? '').toLowerCase().includes(search) ||
+          (note.geo?.country ?? '').toLowerCase().includes(search)
         );
       });
 
@@ -488,6 +496,7 @@ export class ChatWorkspaceStore implements OnDestroy {
             tags: note.tags ?? [],
             linkUrl: note.linkUrl ?? null,
             linkTitle: note.linkTitle ?? null,
+            geo: note.geo ?? null,
             media,
             rawMedia: note.media ?? [],
             simpleBoards: noteSimpleBoardsMap.get(note.id) ?? [],
@@ -1394,6 +1403,46 @@ export class ChatWorkspaceStore implements OnDestroy {
     this.pendingMedia.update((prev) => prev.filter((_, i) => i !== index));
   }
 
+  async capturePendingGeo(forceFresh = false): Promise<PendingGeoLocation | null> {
+    if (this.locatingGeo()) return this.pendingGeo();
+    this.locatingGeo.set(true);
+    this.error.set(null);
+    try {
+      const captured = await this.mobile.getCurrentLocation({ forceFresh });
+      this.pendingGeo.set(captured);
+      void this.mobile.tapHaptic('light');
+      const accHint = captured.accuracy ? ` (±${captured.accuracy} м)` : '';
+      this.showToast(`📍 ${formatGeoShortLabel(captured)}${accHint}`);
+      return captured;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.error.set(msg);
+      return null;
+    } finally {
+      this.locatingGeo.set(false);
+    }
+  }
+
+  setPendingGeo(geo: PendingGeoLocation | null): void {
+    if (!geo) {
+      this.pendingGeo.set(null);
+      return;
+    }
+    const normalized = normalizeNoteGeo(geo);
+    if (!normalized) return;
+    this.pendingGeo.set({
+      ...normalized,
+      accuracy: geo.accuracy ?? null,
+      provider: geo.provider ?? null,
+      cached: geo.cached ?? false,
+    });
+  }
+
+  clearPendingGeo(): void {
+    this.pendingGeo.set(null);
+    void this.mobile.tapHaptic('light');
+  }
+
   toggleQuickTag(tag: string): void {
     const clean = tag.trim().toLowerCase();
     if (!clean) return;
@@ -1417,8 +1466,13 @@ export class ChatWorkspaceStore implements OnDestroy {
     const actor =
       this.actors().find((a) => a.id === this.selectedActorId()) ?? this.actors()[0] ?? null;
     const attached = this.pendingMedia();
+    const attachedGeo = this.pendingGeo();
+    const geoPayload: NoteGeoLocation | undefined = attachedGeo
+      ? (normalizeNoteGeo(attachedGeo) ?? undefined)
+      : undefined;
     const isTodo = this.todoMode();
     const rawText = (event.text || '').trim();
+    if (!rawText && !attached.length && !geoPayload) return;
 
     const mergedTags = new Set<string>();
     for (const t of this.selectedQuickTags()) mergedTags.add(t);
@@ -1447,15 +1501,23 @@ export class ChatWorkspaceStore implements OnDestroy {
     }
 
     const detectedUrl = extractFirstUrl(rawText);
+    const fallbackContent = attached.length
+      ? geoPayload
+        ? `📷 ${formatGeoShortLabel(geoPayload)}`
+        : '📷 Фото'
+      : geoPayload
+        ? buildGeoFallbackContent(geoPayload)
+        : '';
 
     this.sending.set(true);
     this.error.set(null);
     try {
       const created = await this.api.createNote(board.slug, {
-        content: rawText || '📷 Фото',
+        content: rawText || fallbackContent,
         style: isTodo ? 'TODO' : attached.length ? 'PHOTO' : 'MESSAGE',
         tags: Array.from(mergedTags),
         media: attached.length ? attached : undefined,
+        geo: geoPayload,
         todoItems,
         linkUrl: detectedUrl?.url ?? undefined,
         linkTitle: detectedUrl ? formatUrlLabel(detectedUrl.url) : undefined,
@@ -1470,6 +1532,7 @@ export class ChatWorkspaceStore implements OnDestroy {
       });
 
       this.pendingMedia.set([]);
+      this.pendingGeo.set(null);
       this.selectedQuickTags.set([]);
       this.notes.update((prev) => [created, ...prev]);
       this.syncActiveNotesCache(board.slug, 1);
@@ -1486,7 +1549,9 @@ export class ChatWorkspaceStore implements OnDestroy {
       this.showToast(
         isTodo
           ? `☑️ Чек-лист добавлен в «${board.title}»`
-          : `Отправлено в «${board.title}» от ${created.actorName}`,
+          : geoPayload
+            ? `📍 Отправлено с гео в «${board.title}»`
+            : `Отправлено в «${board.title}» от ${created.actorName}`,
       );
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));
@@ -1500,18 +1565,22 @@ export class ChatWorkspaceStore implements OnDestroy {
     const cleanContent = payload.content.trim();
     const hasMedia = payload.media.length > 0;
     const hasTodos = Boolean(current?.todoItems?.length);
-    if (!cleanContent && !hasMedia && !hasTodos) {
-      this.showToast('⚠️ Добавьте текст или скриншот');
+    const normalizedGeo =
+      payload.geo === undefined ? undefined : payload.geo === null ? null : normalizeNoteGeo(payload.geo);
+    const hasGeo = Boolean(normalizedGeo ?? (payload.geo === undefined ? current?.geo : null));
+    if (!cleanContent && !hasMedia && !hasTodos && !hasGeo) {
+      this.showToast('⚠️ Добавьте текст, скриншот или геолокацию');
       return false;
     }
     this.savingEditId.set(payload.noteId);
     this.error.set(null);
     try {
       const updated = await this.api.updateNote(payload.noteId, {
-        content: cleanContent,
+        content: cleanContent || (normalizedGeo ? buildGeoFallbackContent(normalizedGeo) : ''),
         actorId: payload.actorId ?? undefined,
         tags: payload.tags,
         media: payload.media,
+        ...(normalizedGeo !== undefined ? { geo: normalizedGeo } : {}),
       });
       this.applyUpdatedNote(updated);
       void this.mobile.tapHaptic('light');
